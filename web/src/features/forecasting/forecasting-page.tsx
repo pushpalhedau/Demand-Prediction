@@ -1,34 +1,35 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { SlidersHorizontal } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
-import { Area, Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
+import { ArrowDownRight, ArrowUpRight, SlidersHorizontal } from "lucide-react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartFrame } from "@/components/charts/chart-frame";
-import { FORECAST_STROKE, ForecastGradient, XMarker } from "@/components/charts/forecast-marks";
-import { bridge, joinSeries, type Row } from "@/components/charts/series";
+import { bridge, joinSeries } from "@/components/charts/series";
 import { valueTip } from "@/components/charts/tooltip";
 import { PanelSkeleton } from "@/components/data/chart-card";
-import { Insight } from "@/components/data/insight";
-import { MetricStrip, MetricStripSkeleton, type Metric } from "@/components/data/metric-strip";
-import { PageHeading } from "@/components/data/page-heading";
 import { RichText } from "@/components/data/rich-text";
 import { Section } from "@/components/data/section";
+import { Sparkline } from "@/components/data/sparkline";
 import { EmptyState, ErrorState } from "@/components/data/states";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ApiError, api } from "@/lib/api";
 import { useFilters } from "@/lib/filters";
 import { dayName, formatMonth, monthName } from "@/lib/format";
 import { useDashboardQuery } from "@/lib/query";
 import { useFormat, useMe, usePresentation } from "@/lib/session";
+import { cn } from "@/lib/utils";
 import type { ForecastOptions, ForecastReport, Lever } from "@/lib/types";
 
 type Target = "units_sold" | "total_revenue_incl_tax";
+type Scenario = "low" | "expected" | "high";
 const ALL_BRANDS = "__all__";
 
 /** Level monthly payment on a loan at an APR: the same formula the what-if model uses. */
@@ -45,6 +46,7 @@ export function ForecastingPage() {
 
   const [target, setTarget] = useState<Target>("units_sold");
   const [horizon, setHorizon] = useState<3 | 6 | 12>(3);
+  const [scenario, setScenario] = useState<Scenario>("expected");
   const [brandPick, setBrandPick] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<Record<string, number>>({});
   const [pending, setPending] = useState<Record<string, number>>({});
@@ -62,9 +64,6 @@ export function ForecastingPage() {
     staleTime: 5 * 60_000,
   });
 
-  const isUnits = target === "units_sold";
-  const word = isUnits ? t("cmp.word.units") : t("cmp.word.revenue");
-  const value = (v: number) => (isUnits ? fmt.compact(v) : fmt.money(v));
   const leverLabel = (l: Lever) =>
     ({
       crude_oil_price_usd: `${t("fc.lever.crude")} (USD/${t("fc.barrel")})`,
@@ -81,59 +80,40 @@ export function ForecastingPage() {
   ].filter(Boolean);
 
   const ok = report.data?.status === "ok" ? report.data : null;
-  const h = ok?.headline;
-  const headline = h
-    ? t(h.yoy_pct === null ? "fc.head.noyoy" : "fc.head", { total: value(h.expected), word, n: horizon, pct: fmt.pct(h.yoy_pct, 0, true) })
-    : t("fc.title");
+  const hasLevers = Boolean(options.data && options.data.levers.length > 0);
 
   return (
-    <div className="space-y-8">
-      <PageHeading eyebrow={t("fc.title")} headline={headline} />
-
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label={t("fc.forecast")}>
-          <Select value={target} onValueChange={(v) => setTarget(v as Target)}>
-            <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="units_sold">{t("fc.units_sold")}</SelectItem>
-              <SelectItem value="total_revenue_incl_tax">{t("sa.fc.revenue")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label={t("fc.looking_ahead")}>
-          <Select value={String(horizon)} onValueChange={(v) => setHorizon(Number(v) as 3 | 6 | 12)}>
-            <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {[3, 6, 12].map((m) => (
-                <SelectItem key={m} value={String(m)}>{t("fc.months", { n: m })}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label={t("filter.brand")}>
-          <Select value={brand || ALL_BRANDS} onValueChange={(v) => setBrandPick(v === ALL_BRANDS ? "" : v)}>
-            <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_BRANDS}>{t("fc.all_brands")}</SelectItem>
-              {(options.data?.brands ?? []).map((b) => (
-                <SelectItem key={b} value={b}>{b}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        {scope.length > 0 && <p className="text-muted-foreground pb-2 text-xs">{t("fc.scope")}: {scope.join(" · ")}</p>}
-      </div>
-
-      {options.data && options.data.levers.length > 0 && (
-        <Collapsible defaultOpen={Object.keys(overrides).length > 0} className="border-y">
-          <CollapsibleTrigger asChild>
-            <Button variant="ghost" className="h-12 w-full justify-start gap-2 rounded-none px-0 font-medium hover:bg-transparent">
-              <SlidersHorizontal className="size-4" /> {t("fc.whatif.title")}
-              {Object.keys(overrides).length > 0 && <span className="text-primary ml-2 text-xs">{t("fc.whatif.active")}</span>}
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="space-y-5 pt-1 pb-5">
-            <p className="text-muted-foreground text-sm">{t("fc.whatif.caption")}</p>
+    <div className="space-y-5">
+      <Collapsible defaultOpen={Object.keys(overrides).length > 0} className="bg-card rounded-2xl border p-3 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <PillSelect label={t("fc.forecast")} value={target} onValueChange={(v) => setTarget(v as Target)}>
+            <SelectItem value="units_sold">{t("fc.units_sold")}</SelectItem>
+            <SelectItem value="total_revenue_incl_tax">{t("sa.fc.revenue")}</SelectItem>
+          </PillSelect>
+          <PillSelect label={t("fc.looking_ahead")} value={String(horizon)} onValueChange={(v) => setHorizon(Number(v) as 3 | 6 | 12)}>
+            {[3, 6, 12].map((m) => (
+              <SelectItem key={m} value={String(m)}>{t("fc.months", { n: m })}</SelectItem>
+            ))}
+          </PillSelect>
+          <PillSelect label={t("filter.brand")} value={brand || ALL_BRANDS} onValueChange={(v) => setBrandPick(v === ALL_BRANDS ? "" : v)}>
+            <SelectItem value={ALL_BRANDS}>{t("fc.all_brands")}</SelectItem>
+            {(options.data?.brands ?? []).map((b) => (
+              <SelectItem key={b} value={b}>{b}</SelectItem>
+            ))}
+          </PillSelect>
+          {hasLevers && (
+            <CollapsibleTrigger asChild>
+              <Button variant="outline" className="h-9 gap-2 rounded-full px-4 text-xs font-medium shadow-none">
+                <SlidersHorizontal className="size-3.5" /> {t("fc.whatif.short")}
+                {Object.keys(overrides).length > 0 && <span className="bg-primary size-1.5 rounded-full" aria-label={t("fc.whatif.active")} />}
+              </Button>
+            </CollapsibleTrigger>
+          )}
+          {scope.length > 0 && <p className="text-muted-foreground px-1 text-xs">{t("fc.scope")}: {scope.join(" · ")}</p>}
+        </div>
+        {hasLevers && options.data && (
+          <CollapsibleContent className="space-y-5 border-t pt-4 mt-3">
+            <p className="text-muted-foreground text-sm">{t("fc.whatif.title")}. {t("fc.whatif.caption")}</p>
             <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
               {options.data.levers.map((l) => {
                 const current = pending[l.key] ?? overrides[l.key] ?? l.current;
@@ -173,19 +153,19 @@ export function ForecastingPage() {
               </Button>
             </div>
           </CollapsibleContent>
-        </Collapsible>
-      )}
+        )}
+      </Collapsible>
 
       {report.isPending ? (
-        <div className="space-y-8" aria-busy>
-          <MetricStripSkeleton />
+        <div className="space-y-5" aria-busy>
+          <Skeleton className="h-36 w-full rounded-2xl" />
           <PanelSkeleton height={440} />
           <p className="text-muted-foreground text-center text-sm">{t("fc.training")}</p>
         </div>
       ) : report.isError ? (
         <ErrorState message={report.error.message} reference={report.error instanceof ApiError ? report.error.reference : undefined} />
       ) : ok ? (
-        <Result data={ok} target={target} horizon={horizon} />
+        <Result data={ok} target={target} horizon={horizon} scenario={scenario} onScenario={setScenario} />
       ) : (
         <EmptyState title={t(`fc.status.${report.data.status}`)}>{report.data.status === "no_data" ? t("fc.status.no_data_hint") : undefined}</EmptyState>
       )}
@@ -193,7 +173,25 @@ export function ForecastingPage() {
   );
 }
 
-function Result({ data: d, target, horizon }: { data: ForecastReport; target: Target; horizon: number }) {
+/** A rounded pill selector: muted label, bold value. */
+function PillSelect({ label, value, onValueChange, children }: { label: string; value: string; onValueChange: (v: string) => void; children: ReactNode }) {
+  return (
+    <Select value={value} onValueChange={onValueChange}>
+      <SelectTrigger size="sm" className="bg-muted hover:bg-muted/70 dark:bg-muted h-9 min-w-[7.5rem] gap-2 rounded-full border-0 px-4 shadow-none" aria-label={label}>
+        <span className="text-muted-foreground text-xs font-normal">{label}</span>
+        <span className="text-xs font-semibold"><SelectValue /></span>
+      </SelectTrigger>
+      <SelectContent>{children}</SelectContent>
+    </Select>
+  );
+}
+
+const fullMonth = (month: number, lang: string) => new Date(2000, month - 1, 1).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { month: "long" });
+const fullDay = (day: number, lang: string) => new Date(2024, 0, 1 + day).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long" });
+
+const SCENARIOS: Scenario[] = ["low", "expected", "high"];
+
+function Result({ data: d, target, horizon, scenario, onScenario }: { data: ForecastReport; target: Target; horizon: number; scenario: Scenario; onScenario: (s: Scenario) => void }) {
   const { t, lang } = usePresentation();
   const fmt = useFormat();
   const isUnits = target === "units_sold";
@@ -201,154 +199,295 @@ function Result({ data: d, target, horizon }: { data: ForecastReport; target: Ta
   const word = isUnits ? t("cmp.word.units") : t("cmp.word.revenue");
   const value = (v: number) => (isUnits ? fmt.compact(v) : fmt.money(v));
   const exact = (v: number) => (isUnits ? fmt.num(v) : fmt.money(v, false));
-  const busiest = d.busiest_month ? monthName(d.busiest_month, lang) : null;
+  const busiest = d.busiest_month ? fullMonth(d.busiest_month, lang) : null;
+  const scenarioName: Record<Scenario, string> = { low: t("fc.conservative"), expected: t("fc.expected"), high: t("fc.optimistic") };
+
+  // The backend states the year-on-year and run-rate figures for the expected case; re-base them on the chosen scenario.
+  const pick = h[scenario];
+  const lastYear = h.yoy_pct === null ? null : h.expected / (1 + h.yoy_pct / 100);
+  const yoy = lastYear ? (pick / lastYear - 1) * 100 : null;
+  const trailing = h.run_rate_delta_pct === null ? null : h.run_rate / (1 + h.run_rate_delta_pct / 100);
+  const runRate = pick / horizon;
+  const runRateDelta = trailing ? (runRate / trailing - 1) * 100 : null;
 
   const chart = useMemo(() => {
     if (!d.history || !d.forecast) return null;
     const history = d.history.map((p) => ({ x: p.x, y: p.y }));
     const last = history[history.length - 1];
-    const join = (key: "expected" | "low" | "high") => bridge(history, d.forecast!.map((f) => ({ x: f.x, y: f[key] })));
-    const rows = joinSeries({ actual: history, expected: join("expected"), low: join("low"), high: join("high") }).map((r) => ({ ...r, band: typeof r.low === "number" && typeof r.high === "number" ? [r.low, r.high] : null }) as unknown as Row & { band: number[] | null });
-    const end = d.forecast[d.forecast.length - 1];
-    return { rows, last, end, divider: d.forecast[0]?.x };
-  }, [d]);
+    const series = (key: Scenario) => d.forecast!.map((f) => ({ x: f.x, y: f[key] }));
+    const rows = joinSeries({ actual: history, prediction: bridge(history, series(scenario)), expected: series("expected"), low: series("low"), high: series("high") });
+    return { rows, last, first: d.forecast[0], end: d.forecast[d.forecast.length - 1] };
+  }, [d, scenario]);
 
   const config = {
     actual: { label: t("fc.booked"), color: "var(--chart-1)" },
-    expected: { label: t("fc.expected"), color: "var(--brand-to)" },
-    low: { label: t("fc.conservative"), color: "var(--muted-foreground)" },
-    high: { label: t("fc.optimistic"), color: "var(--muted-foreground)" },
-    band: { label: t("fc.range"), color: "var(--brand-from)" },
+    prediction: { label: scenarioName[scenario], color: "var(--brand-to)" },
   } satisfies ChartConfig;
 
-  const metrics: Metric[] = [
-    {
-      label: t("fc.kpi.expected", { word, n: horizon }),
-      value: value(h.expected),
-      delta: h.yoy_pct === null ? null : { text: t("fc.vs_last_year", { pct: fmt.pct(h.yoy_pct, 0, true) }), tone: h.yoy_pct >= 0 ? "positive" : "negative" },
-      spark: d.history?.map((p) => p.y),
-    },
-    { label: t("fc.kpi.range"), value: `${value(h.low)} – ${value(h.high)}`, note: t("fc.kpi.range_help", { pct: h.confidence_pct }) },
-    {
-      label: t("fc.kpi.runrate"),
-      value: value(h.run_rate),
-      delta: h.run_rate_delta_pct === null ? null : { text: t("fc.vs_trailing", { pct: fmt.pct(h.run_rate_delta_pct, 0, true) }), tone: h.run_rate_delta_pct >= 0 ? "positive" : "negative" },
-    },
-  ];
+  const period = useMemo(() => {
+    if (!chart?.first || !chart.end) return "";
+    const [fy, fm] = chart.first.x.split("-").map(Number);
+    const [ey, em] = chart.end.x.split("-").map(Number);
+    const a = monthName(fm!, lang);
+    return fy === ey ? `${a} – ${monthName(em!, lang)} ${ey}` : `${a} ${fy} – ${monthName(em!, lang)} ${ey}`;
+  }, [chart, lang]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       {d.what_if?.active && (
         <p className="bg-accent text-accent-foreground rounded-md px-3 py-2 text-sm">
           <RichText text={t("fc.whatif.impact", { word, pct: fmt.pct(d.what_if.net_pct, 1, true), value: value(d.what_if.value_shift) })} />
         </p>
       )}
-      <MetricStrip metrics={metrics} />
+
+      <div className="grid gap-5 lg:grid-cols-[5fr_8fr]">
+        <div className="flex flex-col justify-between gap-6 rounded-2xl bg-[oklch(0.78_0.12_240)] p-6 text-white shadow-xs">
+          <p className="text-sm font-medium">{t("fc.kpi.scenario", { scenario: scenarioName[scenario], word, n: horizon })}</p>
+          <div className="flex items-end justify-between gap-3">
+            <div className="space-y-3">
+              <p className="font-heading tabular text-4xl leading-none font-semibold tracking-[-0.02em]">{value(pick)}</p>
+              {yoy !== null && (
+                <p className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="tabular inline-flex items-center gap-0.5 rounded-full border border-white/70 px-2 py-0.5 font-medium">
+                    {yoy < 0 ? <ArrowDownRight className="size-3" aria-hidden /> : <ArrowUpRight className="size-3" aria-hidden />}
+                    {fmt.pct(yoy, 0, true)}
+                  </span>
+                  <span>{t("fc.hero.vs_last_year", { v: lastYear === null ? "" : value(lastYear) })}</span>
+                </p>
+              )}
+            </div>
+            {d.history && <Sparkline values={d.history.slice(-12).map((p) => p.y)} width={96} height={34} color="white" label={t("fc.kpi.scenario", { scenario: scenarioName[scenario], word, n: horizon })} />}
+          </div>
+        </div>
+
+        <div className="bg-card divide-y rounded-2xl border px-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{t("fc.scenario")}</p>
+              <p className="text-muted-foreground text-xs">{t("fc.scenario_help")}</p>
+            </div>
+            <ToggleGroup type="single" variant="outline" size="sm" value={scenario} onValueChange={(v) => v && onScenario(v as Scenario)} aria-label={t("fc.scenario")}>
+              {SCENARIOS.map((s) => (
+                <ToggleGroupItem key={s} value={s}>{scenarioName[s]}</ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-4 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_7rem]">
+            <p className="text-sm font-medium">{t("fc.kpi.runrate")}</p>
+            <div className="hidden sm:block">
+              {runRateDelta !== null && (
+                <span className={cn("tabular inline-flex items-center gap-0.5 text-xs font-medium", runRateDelta >= 0 ? "text-success" : "text-destructive")}>
+                  {runRateDelta >= 0 ? <ArrowUpRight className="size-3" aria-hidden /> : <ArrowDownRight className="size-3" aria-hidden />}
+                  {t("fc.vs_trailing", { pct: fmt.pct(runRateDelta, 0, true) })}
+                </span>
+              )}
+            </div>
+            <p className="font-heading tabular text-right text-xl font-semibold">{value(runRate)}</p>
+          </div>
+        </div>
+      </div>
 
       {chart && (
-        <ChartFrame
-          headline={t("fc.chart.head", { n: horizon, pct: h.confidence_pct })}
-          description={
-            <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="flex items-center gap-1.5"><span className="bg-chart-1 h-0.5 w-4 rounded-full" />{t("fc.booked")}</span>
-              <span className="flex items-center gap-1.5"><span className="brand-gradient h-0.5 w-4 rounded-full" />{t("fc.expected")}</span>
-              <span className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-[2px]" style={{ background: "color-mix(in oklch, var(--brand-from) 22%, transparent)" }} />{t("fc.range")}</span>
-            </span>
-          }
-          csv={{
-            filename: "demand_forecast.csv",
-            headers: [t("ov.export.month"), t("fc.booked"), t("fc.expected"), t("fc.conservative"), t("fc.optimistic")],
-            rows: chart.rows.map((r) => [r.x, r.actual, r.expected, r.low, r.high]),
-          }}
-        >
-          {(height) => (
-            <ChartContainer config={config} className="w-full" style={{ height: height + 40 }}>
-              <ComposedChart data={chart.rows} margin={{ left: 0, right: 132, top: 16 }}>
-                <ForecastGradient />
-                <CartesianGrid vertical={false} strokeOpacity={0.6} />
-                <XAxis dataKey="x" tickFormatter={(v: string) => formatMonth(v, lang)} tickLine={false} axisLine={false} tickMargin={10} minTickGap={24} />
-                <YAxis tickFormatter={(v: number) => value(v)} tickLine={false} axisLine={false} width={isUnits ? 52 : 88} domain={["auto", "auto"]} />
-                <ChartTooltip
-                  cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "3 3" }}
-                  content={<ChartTooltipContent labelFormatter={(_, p) => formatMonth(String(p?.[0]?.payload?.x ?? ""), lang)} formatter={valueTip(config, (v) => exact(v))} />}
-                />
-                {chart.divider && <ReferenceLine x={chart.divider} stroke="var(--muted-foreground)" strokeDasharray="3 3" strokeOpacity={0.6} />}
-                <Area dataKey="band" stroke="none" fill="var(--color-band)" fillOpacity={0.14} legendType="none" tooltipType="none" />
-                <Line dataKey="actual" stroke="var(--color-actual)" strokeWidth={2.25} dot={{ r: 2.5 }} connectNulls />
-                <Line dataKey="high" stroke="var(--muted-foreground)" strokeOpacity={0.7} strokeWidth={1.25} strokeDasharray="2 4" dot={false} connectNulls />
-                <Line dataKey="low" stroke="var(--muted-foreground)" strokeOpacity={0.7} strokeWidth={1.25} strokeDasharray="2 4" dot={false} connectNulls />
-                <Line dataKey="expected" stroke={FORECAST_STROKE} strokeWidth={3} strokeLinecap="round" dot={{ r: 3, fill: "var(--brand-to)", strokeWidth: 0 }} connectNulls />
-                {chart.last && <ReferenceDot x={chart.last.x} y={chart.last.y} ifOverflow="visible" shape={(p: { cx?: number; cy?: number }) => <XMarker cx={p.cx} cy={p.cy} />} />}
-                {chart.end && (
-                  <>
-                    <ReferenceDot x={chart.end.x} y={chart.end.high} r={0} ifOverflow="visible" label={{ value: `${t("fc.optimistic")} · ${value(h.high)}`, position: "right", fill: "var(--muted-foreground)", fontSize: 11 }} />
-                    <ReferenceDot x={chart.end.x} y={chart.end.expected} r={0} ifOverflow="visible" label={{ value: `${t("fc.expected")} · ${value(h.expected)}`, position: "right", fill: "var(--foreground)", fontSize: 12, fontWeight: 600 }} />
-                    <ReferenceDot x={chart.end.x} y={chart.end.low} r={0} ifOverflow="visible" label={{ value: `${t("fc.conservative")} · ${value(h.low)}`, position: "right", fill: "var(--muted-foreground)", fontSize: 11 }} />
-                  </>
-                )}
-              </ComposedChart>
-            </ChartContainer>
-          )}
-        </ChartFrame>
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_13rem]">
+          <ChartFrame
+            card
+            headline={t("fc.chart.head", { n: horizon, scenario: scenarioName[scenario] })}
+            description={
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="flex items-center gap-1.5"><span className="bg-chart-1 h-0.5 w-4 rounded-full" />{t("fc.booked")}</span>
+                <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dotted" style={{ borderColor: "var(--brand-to)" }} />{scenarioName[scenario]}</span>
+              </span>
+            }
+            csv={{
+              filename: "demand_forecast.csv",
+              headers: [t("ov.export.month"), t("fc.booked"), t("fc.conservative"), t("fc.expected"), t("fc.optimistic")],
+              rows: chart.rows.map((r) => [r.x, r.actual, r.low, r.expected, r.high]),
+            }}
+          >
+            {(height) => (
+              <>
+                <ChartContainer config={config} className="w-full" style={{ height: height + 40 }}>
+                  <ComposedChart data={chart.rows} margin={{ left: 0, right: 12, top: 20 }}>
+                    <CartesianGrid vertical={false} strokeOpacity={0.6} />
+                    <XAxis dataKey="x" tickFormatter={(v: string) => formatMonth(v, lang)} tickLine={false} axisLine={false} tickMargin={10} minTickGap={24} />
+                    <YAxis tickFormatter={(v: number) => value(v)} tickLine={false} axisLine={false} width={isUnits ? 52 : 88} domain={["auto", "auto"]} />
+                    <ChartTooltip
+                      cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "3 3" }}
+                      content={<ChartTooltipContent labelFormatter={(_, p) => formatMonth(String(p?.[0]?.payload?.x ?? ""), lang)} formatter={valueTip(config, (v) => exact(v))} />}
+                    />
+                    {chart.last && (
+                      <ReferenceLine
+                        x={chart.last.x}
+                        stroke="var(--muted-foreground)"
+                        strokeDasharray="3 3"
+                        strokeOpacity={0.6}
+                        label={{ value: t("fc.last_booked"), position: "top", fill: "var(--muted-foreground)", fontSize: 9, letterSpacing: "0.08em" }}
+                      />
+                    )}
+                    <Line dataKey="actual" stroke="var(--color-actual)" strokeWidth={2} dot={{ r: 2.5 }} connectNulls />
+                    <Line dataKey="prediction" stroke="var(--brand-to)" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" dot={{ r: 2.5, fill: "var(--brand-to)", strokeWidth: 0 }} connectNulls />
+                    {chart.last && <ReferenceDot x={chart.last.x} y={chart.last.y} r={4} fill="var(--card)" stroke="var(--chart-1)" strokeWidth={1.5} ifOverflow="visible" />}
+                  </ComposedChart>
+                </ChartContainer>
+                <p className="text-muted-foreground mt-1 text-[11px]">{isUnits ? t("fc.chart.units_per_month") : t("fc.chart.revenue_per_month")}</p>
+              </>
+            )}
+          </ChartFrame>
+
+          <aside className="bg-card flex flex-col gap-4 rounded-2xl border p-5 shadow-xs">
+            <div>
+              <p className="text-sm font-semibold">{t("fc.window_total", { period })}</p>
+              <p className="text-muted-foreground text-xs">{t("fc.window_sub", { n: horizon })}</p>
+            </div>
+            <ScenarioGauge low={h.low} expected={h.expected} high={h.high} selected={scenario} onSelect={onScenario} value={value} labels={scenarioName} />
+          </aside>
+        </div>
       )}
 
-      <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-[11fr_9fr]">
         {d.seasonality?.monthly ? (
-          <Section title={t("fc.season.month")}>
-            <ChartContainer config={{ effect: { label: t("fc.effect"), color: "var(--chart-1)" } }} className="h-[240px] w-full">
-              <LineChart data={d.seasonality.monthly.map((m) => ({ ...m, label: monthName(m.month, lang) }))} margin={{ left: 0, right: 12, top: 8 }}>
-                <CartesianGrid vertical={false} strokeOpacity={0.6} />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
-                <YAxis tickFormatter={(v: number) => fmt.num(v, 1)} tickLine={false} axisLine={false} width={44} />
-                <ReferenceLine y={0} stroke="var(--muted-foreground)" />
-                <ChartTooltip cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "3 3" }} content={<ChartTooltipContent hideLabel formatter={valueTip({ effect: { label: t("fc.effect") } }, (v) => fmt.num(v, 2))} />} />
-                <Line dataKey="effect" stroke="var(--color-effect)" strokeWidth={2.5} dot={{ r: 3 }} />
-              </LineChart>
-            </ChartContainer>
-          </Section>
+          <Season
+            title={t("fc.season.month")}
+            subtitle={(busy, quiet) => t("fc.season.month_sub", { busy, quiet })}
+            rows={d.seasonality.monthly.map((m) => ({ key: m.month, label: monthName(m.month, lang), full: fullMonth(m.month, lang), effect: m.effect }))}
+            note={t("fc.season.month_note")}
+          />
         ) : (
           <EmptyState title={t("fc.season.none")} />
         )}
         {d.seasonality?.weekly ? (
-          <Section title={t("fc.season.week")}>
-            <ChartContainer config={{ effect: { label: t("fc.effect"), color: "var(--chart-2)" } }} className="h-[240px] w-full">
-              <BarChart data={d.seasonality.weekly.map((w) => ({ ...w, label: dayName(w.day, lang) }))} margin={{ left: 0, right: 12, top: 8 }}>
-                <CartesianGrid vertical={false} strokeOpacity={0.6} />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
-                <YAxis tickFormatter={(v: number) => fmt.num(v, 1)} tickLine={false} axisLine={false} width={44} />
-                <ReferenceLine y={0} stroke="var(--muted-foreground)" />
-                <ChartTooltip cursor={{ fill: "var(--muted)", opacity: 0.5 }} content={<ChartTooltipContent hideLabel formatter={valueTip({ effect: { label: t("fc.effect") } }, (v) => fmt.num(v, 2))} />} />
-                <Bar dataKey="effect" fill="var(--color-effect)" radius={3} />
-              </BarChart>
-            </ChartContainer>
-          </Section>
+          <Season
+            title={t("fc.season.week")}
+            subtitle={(busy, quiet) => t("fc.season.week_sub", { busy, quiet })}
+            rows={d.seasonality.weekly.map((w) => ({ key: w.day, label: dayName(w.day, lang), full: fullDay(w.day, lang), effect: w.effect }))}
+            note={t("fc.season.week_note")}
+          />
         ) : (
           <EmptyState title={t("fc.season.none")} />
         )}
       </div>
 
-      <Section title={t("fc.plan.tag")}>
-        <Insight
-          rank={1}
-          tag={t("fc.plan.tag")}
-          accent="var(--primary)"
-          title={t(isUnits ? "fc.plan.title.units" : "fc.plan.title.revenue", { total: value(h.expected), n: horizon })}
-          detail={<RichText text={`${busiest ? t("fc.plan.busiest", { month: busiest }) : ""}${h.yoy_pct === null ? "" : ` ${t("fc.plan.yoy", { pct: fmt.pct(h.yoy_pct, 0, true) })}`}`.trim()} />}
-          value={value(h.expected)}
-          valueCaption={t("fc.expected")}
-          valueTone="neutral"
-          meta={<span className="text-muted-foreground text-xs">{t("fc.kpi.range_help", { pct: h.confidence_pct })}</span>}
-        />
-      </Section>
+      <section className="bg-card rounded-2xl border p-5 shadow-xs">
+        <h2 className="font-heading mb-4 text-[15px] font-semibold">{t("fc.plan.tag")}</h2>
+        <div className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3 gap-y-5">
+          <span className="font-heading tabular text-muted-foreground/60 pt-0.5 text-sm font-semibold">01</span>
+          <div className="min-w-0 space-y-2">
+            <p className="text-primary flex items-center gap-2 text-[11px] font-semibold tracking-[0.08em] uppercase">
+              <span className="bg-primary size-1.5 rounded-full" aria-hidden />
+              {t("fc.plan.tag")}
+            </p>
+            <h3 className="font-heading text-[17px] leading-snug font-semibold">{t(isUnits ? "fc.plan.title.units" : "fc.plan.title.revenue", { total: value(pick), n: horizon })}</h3>
+          </div>
+          <div className="col-start-2 grid gap-4 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
+            <PlanStat label={scenarioName[scenario]} value={value(pick)} sub={period} />
+            {yoy !== null && lastYear !== null && <PlanStat label={t("fc.plan.vs_ly")} value={fmt.pct(yoy, 0, true)} sub={t("fc.plan.ly", { v: value(lastYear) })} />}
+            {busiest && <PlanStat label={t("fc.plan.busiest_month")} value={busiest} sub={t("fc.plan.weight")} />}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function PlanStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="space-y-1.5">
-      <Label className="text-muted-foreground text-xs">{label}</Label>
-      {children}
+    <div className="space-y-1">
+      <p className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">{label}</p>
+      <p className="font-heading tabular text-xl font-semibold">{value}</p>
+      {sub && <p className="text-muted-foreground text-xs">{sub}</p>}
     </div>
+  );
+}
+
+/** A vertical gauge of the three scenarios. Each label selects its scenario; the tick marks the one in use. */
+function ScenarioGauge({
+  low,
+  expected,
+  high,
+  selected,
+  onSelect,
+  value,
+  labels,
+}: {
+  low: number;
+  expected: number;
+  high: number;
+  selected: Scenario;
+  onSelect: (s: Scenario) => void;
+  value: (v: number) => string;
+  labels: Record<Scenario, string>;
+}) {
+  const values: Record<Scenario, number> = { low, expected, high };
+  const ratioOf = (v: number) => (high > low ? Math.min(1, Math.max(0, (v - low) / (high - low))) : 0.5);
+  const button = (s: Scenario, position: string, style?: CSSProperties) => (
+    <button
+      type="button"
+      aria-pressed={selected === s}
+      onClick={() => onSelect(s)}
+      className={cn("absolute rounded-md px-2 py-1 text-left transition-colors", position, selected === s ? "bg-accent" : "hover:bg-muted")}
+      style={style}
+    >
+      <span className="text-muted-foreground block text-[10px] font-medium tracking-[0.08em] uppercase">{labels[s]}</span>
+      <span className={cn("font-heading tabular block leading-tight font-semibold", s === "expected" ? "text-xl" : "text-base")}>{value(values[s])}</span>
+    </button>
+  );
+  return (
+    <div className="relative flex min-h-56 flex-1 gap-4">
+      <div className="relative w-2.5 shrink-0 rounded-full" style={{ background: "linear-gradient(0deg, var(--brand-from), var(--brand-to))" }}>
+        <span className="bg-foreground absolute -inset-x-1 h-0.5 rounded-full transition-[bottom]" style={{ bottom: `calc(${ratioOf(values[selected]) * 100}% - 1px)` }} />
+      </div>
+      <div className="relative flex-1">
+        {button("high", "top-0 -left-2")}
+        {button("expected", "-left-2", { bottom: `${Math.min(75, Math.max(25, ratioOf(expected) * 100))}%`, transform: "translateY(50%)" })}
+        {button("low", "bottom-0 -left-2")}
+      </div>
+    </div>
+  );
+}
+
+interface SeasonRow {
+  key: number;
+  label: string;
+  full: string;
+  effect: number;
+}
+
+/** Seasonal effect per month or weekday as a bar chart around the average, with the busiest and quietest bars at full strength. */
+function Season({ title, subtitle, rows, note }: { title: string; subtitle: (busy: string, quiet: string) => string; rows: SeasonRow[]; note: string }) {
+  const { t } = usePresentation();
+  const fmt = useFormat();
+  const ranked = [...rows].sort((a, b) => b.effect - a.effect);
+  const busiest = ranked[0]!;
+  const quietest = ranked[ranked.length - 1]!;
+  const config = { effect: { label: t("fc.effect"), color: "var(--brand-to)" } } satisfies ChartConfig;
+  const signed = (v: number) => `${v < 0 ? "−" : "+"}${fmt.num(Math.abs(v), 1)}`;
+
+  return (
+    <Section card title={title} description={subtitle(busiest.full, quietest.full)}>
+      <ChartContainer config={config} className="h-60 w-full">
+        <BarChart data={rows} margin={{ left: 0, right: 8, top: 12 }}>
+          <CartesianGrid vertical={false} strokeOpacity={0.6} />
+          <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval={0} tick={{ fontSize: 11 }} />
+          <YAxis tickFormatter={(v: number) => signed(v)} tickLine={false} axisLine={false} width={44} />
+          <ReferenceLine y={0} stroke="var(--muted-foreground)" />
+          <ChartTooltip
+            cursor={{ fill: "var(--muted)", opacity: 0.5 }}
+            content={
+              <ChartTooltipContent
+                labelFormatter={(_, p) => String((p?.[0]?.payload as SeasonRow | undefined)?.full ?? "")}
+                formatter={valueTip(config, (v) => signed(v))}
+              />
+            }
+          />
+          <Bar dataKey="effect" radius={3} maxBarSize={28}>
+            {rows.map((r) => {
+              const extreme = r.key === busiest.key || r.key === quietest.key;
+              return <Cell key={r.key} fill={r.effect < 0 ? "var(--destructive)" : "var(--brand-to)"} fillOpacity={extreme ? 1 : 0.55} />;
+            })}
+          </Bar>
+        </BarChart>
+      </ChartContainer>
+      <p className="text-muted-foreground mt-2 text-[11px]">{note}</p>
+    </Section>
   );
 }

@@ -40,7 +40,7 @@ export function DateRangePicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" className="h-9 justify-start gap-2 font-normal" aria-label={t("filter.period")}>
+        <Button variant="outline" className="bg-card hover:bg-card/80 h-9 justify-start gap-2 rounded-full border-0 px-4 text-xs font-medium shadow-none dark:bg-card" aria-label={t("filter.period")}>
           <CalendarDays className="text-muted-foreground size-4" />
           <span className={custom ? "" : "text-muted-foreground"}>{label}</span>
         </Button>

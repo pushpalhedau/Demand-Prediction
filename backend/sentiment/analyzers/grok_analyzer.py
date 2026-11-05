@@ -7,8 +7,8 @@ Uses xAI's Grok API (OpenAI-compatible) to analyze article titles and return:
     confidence, summary
 
 Mode selection (automatic):
-    LIVE mode  — XAI_API_KEY is set in .env → calls Grok API (grok-3-mini by default)
-    MOCK mode  — XAI_API_KEY missing/empty  → keyword-based scoring, no external calls
+    LIVE mode: XAI_API_KEY is set in .env → calls Grok API (grok-3-mini by default)
+    MOCK mode: XAI_API_KEY missing/empty  → keyword-based scoring, no external calls
 
 Both modes produce identical output schemas so the rest of the pipeline is unaffected.
 """
@@ -37,11 +37,11 @@ _BATCH_SIZE: int = 10  # articles per Grok API call
 # Grok system prompt
 # ─────────────────────────────────────────────────────────────────────────────
 
-_SYSTEM_PROMPT = """You advise a German automobile dealer group — 24 rooftops (Standorte) across six Bundesländer: Nordrhein-Westfalen, Bayern, Baden-Württemberg, Hessen, Niedersachsen and Rheinland-Pfalz. The group's franchises are the German volume and premium marques (Volkswagen, Mercedes-Benz, BMW, Audi, Opel, Ford), European volume (Skoda, Seat/Cupra, Renault, Dacia), Asian (Toyota, Hyundai, Kia), plus Tesla, MINI and MG. Segment mix is roughly SUV 33%, Kompaktklasse 22%, Kombi 18%, Kleinwagen 13%, Limousine 8%, Van 4%, Oberklasse 2%.
+_SYSTEM_PROMPT = """You advise a German automobile dealer group, 24 rooftops (Standorte) across six Bundesländer: Nordrhein-Westfalen, Bayern, Baden-Württemberg, Hessen, Niedersachsen and Rheinland-Pfalz. The group's franchises are the German volume and premium marques (Volkswagen, Mercedes-Benz, BMW, Audi, Opel, Ford), European volume (Skoda, Seat/Cupra, Renault, Dacia), Asian (Toyota, Hyundai, Kia), plus Tesla, MINI and MG. Segment mix is roughly SUV 33%, Kompaktklasse 22%, Kombi 18%, Kleinwagen 13%, Limousine 8%, Van 4%, Oberklasse 2%.
 
 Market facts that matter for your scoring:
 - Germany HAS a large domestic car industry. Plant news, IG Metall disputes, shift cuts and supplier insolvencies are demand and sentiment events here, not foreign news.
-- Roughly 62-68% of new registrations are COMMERCIAL (gewerblich) — fleet, Dienstwagen under the 1%-Regelung. Company-car taxation and corporate capex sentiment move more units than private retail does.
+- Roughly 62-68% of new registrations are COMMERCIAL (gewerblich), fleet, Dienstwagen under the 1%-Regelung. Company-car taxation and corporate capex sentiment move more units than private retail does.
 - Leasing and Schlussratenfinanzierung (balloon) dominate; cash is a minority. That makes the monthly payment, and therefore the ECB policy rate and residual values, the single most sensitive lever.
 - The Umweltbonus BEV subsidy was halted overnight in December 2023; BEV registrations fell roughly a quarter in 2024. There is no purchase subsidy now, so BEV demand rides on list price, residuals and Kfz-Steuer instead.
 - Fuel is an unregulated market price, plus Energiesteuer and the national CO2 price (nEHS).
@@ -63,14 +63,14 @@ Return a JSON object with this exact schema:
       "demand_direction": <one of: "up", "down", "neutral">,
       "estimated_demand_change_pct": <float, estimated % change in the group's demand, typically between -6 and +6; reserve larger values for genuine shocks>,
       "confidence": <float 0.0 to 1.0, your confidence in this analysis>,
-      "summary": <string, one sentence — name the affected segment and the dealership action it implies>
+      "summary": <string, one sentence: name the affected segment and the dealership action it implies>
     }
   ]
 }
 
 Rules:
 - Finance cost is the strongest single lever: an ECB rate move feeds the Leasingrate and the effektiver Jahreszins, and reaches showroom traffic within weeks (~-3% units per +1 point). Cuts help Oberklasse, SUV and all financed business.
-- Residual-value news is nearly as strong, because a lease payment is priced off the residual. Falling used values raise payments without any list-price change — treat a used-market collapse as a demand negative even when new-car news looks fine.
+- Residual-value news is nearly as strong, because a lease payment is priced off the residual. Falling used values raise payments without any list-price change, treat a used-market collapse as a demand negative even when new-car news looks fine.
 - Company-car / Dienstwagen taxation news hits the commercial book, which is the majority of units. Score it as "Commercial" and weight it heavily.
 - Domestic industry news (Werkschließung, Stellenabbau, IG Metall, supplier insolvency) cuts two ways: it dents regional consumer confidence AND can tighten supply of specific nameplates. Do not treat it as foreign macro noise.
 - Fuel price is an unregulated market price: a rise shifts mix away from large SUV and toward Kompakt / Kombi / Hybrid, with a smaller drag on total volume.
@@ -95,7 +95,7 @@ def _language_directive(lang: str) -> str:
                 "narrative text) in GERMAN, in the register a German Autohaus "
                 "GM would use. Keep all JSON keys and all enum values "
                 "(\"up\", \"down\", \"neutral\", \"low\", \"medium\", \"high\", and the "
-                "category names) in ENGLISH exactly as specified — they are "
+                "category names) in ENGLISH exactly as specified, they are "
                 "parsed, not displayed.")
     return ("\n\nOUTPUT LANGUAGE: Write every prose field in ENGLISH.")
 
@@ -108,7 +108,7 @@ def _active_lang() -> str:
 # Mock mode: keyword-based signal generator
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Deliberately conservative — tokens that are ambiguous in a headline ("rally
+# Deliberately conservative: tokens that are ambiguous in a headline ("rally
 # allies" vs "stocks rally", "interest rate", "new bill", "record deaths") are
 # left out. The keyword scorer only leans when the wording is unambiguous.
 _POSITIVE_WORDS = {
@@ -129,7 +129,7 @@ _POSITIVE_WORDS = {
     "rekord", "schub", "nachfrage steigt", "absatzplus",
 }
 
-# "cut" is left out on purpose — "rate cut" is good for auto demand, "job cuts"
+# "cut" is left out on purpose: "rate cut" is good for auto demand, "job cuts"
 # is bad; the token alone tells us nothing.
 _NEGATIVE_WORDS = {
     # English
@@ -186,7 +186,7 @@ _CATEGORY_KEYWORDS = {
 _HIGH_RISK_WORDS  = {"war", "conflict", "sanction", "crisis", "recession", "crash", "emergency", "attack"}
 _MED_RISK_WORDS   = {"concern", "uncertainty", "volatility", "slowdown", "risk", "tension", "threat"}
 
-# Headlines that are events, not demand signals — a fatal crash that mentions a
+# Headlines that are events, not demand signals, a fatal crash that mentions a
 # "truck" is not a truck-demand story. Force these to a neutral, low-impact read
 # rather than letting a stray positive/negative keyword set a direction.
 _NON_SIGNAL_WORDS = {
@@ -195,7 +195,7 @@ _NON_SIGNAL_WORDS = {
     "obituary", "died", "death",
 }
 
-# "the number went up" / "the number went down" — used only inside the
+# "the number went up" / "the number went down", used only inside the
 # theme-aware read below, where the direction of a price/rate/tariff move has a
 # known effect on retail demand.
 _RISE_WORDS = {
@@ -257,12 +257,12 @@ def _mock_signal_for_title(title: str, article_index: int, theme: str | None = N
     rng = random.Random(seed)  # noqa: S311 - deterministic mock scoring, not security
 
     # An "event, not a signal" headline (fatal crash, lawsuit, theft) gets a
-    # flat, low-impact read — the keyword scorer has no business calling a
+    # flat, low-impact read: the keyword scorer has no business calling a
     # direction on it.
     non_signal = bool(words & _NON_SIGNAL_WORDS)
 
     # Sentiment score: count positive vs negative keyword hits. Default is a
-    # true 0 (neutral) — the keyword heuristic is unreliable on a bare
+    # true 0 (neutral): the keyword heuristic is unreliable on a bare
     # headline, so it should not lean unless the words clearly do.
     pos_hits = len(words & _POSITIVE_WORDS)
     neg_hits = len(words & _NEGATIVE_WORDS)
@@ -305,7 +305,7 @@ def _mock_signal_for_title(title: str, article_index: int, theme: str | None = N
     #     (prices soar / rates cut / tariff refunded) maps straight to a demand
     #     direction. This is deterministic and grounded, not sentiment-guessing.
     #  2. Otherwise the generic keyword lean, which only fires on an unambiguous
-    #     positive/negative word + real impact — most headlines stay "neutral".
+    #     positive/negative word + real impact, most headlines stay "neutral".
     directional = None if non_signal else _theme_directional_read(theme, title_lower, words)
     if directional:
         demand_direction, forced_cat = directional
@@ -321,7 +321,7 @@ def _mock_signal_for_title(title: str, article_index: int, theme: str | None = N
         demand_direction = "neutral"
 
     # Estimated demand change %. Zero unless a direction was called. Calibrated
-    # so a single headline moves demand by at most a couple of points —
+    # so a single headline moves demand by at most a couple of points,
     # published US auto-retail elasticities put a +1pt APR move at ~-3% units
     # and a large fuel-price move a smaller shift toward Sedan, and those are
     # sustained shifts, not one news item.
@@ -334,7 +334,7 @@ def _mock_signal_for_title(title: str, article_index: int, theme: str | None = N
             change_magnitude if demand_direction == "up" else -change_magnitude, 2
         )
 
-    # Confidence — the mock is a keyword heuristic, so it never claims high
+    # Confidence: the mock is a keyword heuristic, so it never claims high
     # certainty; the UI badges the view as "demo model" regardless.
     confidence = round(rng.uniform(0.45, 0.68), 3)
 
@@ -360,15 +360,15 @@ _SEGMENT_PHRASE = {
 
 
 def _mock_summary(direction: str, category: str, change_pct: float) -> str:
-    """One plain dealer-facing sentence — no model internals on the card."""
+    """One plain dealer-facing sentence, no model internals on the card."""
     seg = _SEGMENT_PHRASE.get(category, "showroom demand")
     if direction != "neutral" and abs(change_pct) < 0.5:
-        return f"Some read on {seg}, but too small to act on — monitor."
+        return f"Some read on {seg}, but too small to act on, monitor."
     if direction == "up":
-        return f"Supports {seg} (~{change_pct:+.1f}%) — hold stock and protect margin on that segment."
+        return f"Supports {seg} (~{change_pct:+.1f}%), hold stock and protect margin on that segment."
     if direction == "down":
-        return f"Headwind for {seg} (~{change_pct:+.1f}%) — watch days'-supply and be ready to lean on incentives or trade allowance."
-    return f"No clear demand read for {seg} — monitor, no action yet."
+        return f"Headwind for {seg} (~{change_pct:+.1f}%), watch days'-supply and be ready to lean on incentives or trade allowance."
+    return f"No clear demand read for {seg}: monitor, no action yet."
 
 
 def _analyze_mock(articles: list[dict]) -> list[dict]:
@@ -430,7 +430,7 @@ def _analyze_batch_live(client, articles: list[dict]) -> tuple[list[dict], str |
         # Validate we got one signal per article
         if len(signals) != len(articles):
             logger.warning(
-                "Grok returned %d signals for %d articles — falling back to mock for this batch",
+                "Grok returned %d signals for %d articles, falling back to mock for this batch",
                 len(signals), len(articles),
             )
             return _analyze_mock(articles), "Signal count mismatch"
@@ -443,10 +443,10 @@ def _analyze_batch_live(client, articles: list[dict]) -> tuple[list[dict], str |
         return signals, None
 
     except json.JSONDecodeError as e:
-        logger.warning("Grok JSON parse error: %s — falling back to mock", e)
+        logger.warning("Grok JSON parse error: %s: falling back to mock", e)
         return _analyze_mock(articles), f"JSON parse error: {e}"
     except Exception as e:
-        logger.warning("Grok API error: %s — falling back to mock", e)
+        logger.warning("Grok API error: %s: falling back to mock", e)
         return _analyze_mock(articles), f"API error: {e}"
 
 
@@ -492,8 +492,8 @@ def analyze_articles(articles: list[dict]) -> list[dict]:
 
     Each input dict must have at least a 'title' key.
     Each output dict has the signal fields plus:
-        '_mock'         : bool — True when mock mode was used
-        '_raw_response' : str  — raw Grok JSON (live mode only)
+        '_mock'         : bool: True when mock mode was used
+        '_raw_response' : str: raw Grok JSON (live mode only)
 
     Auto-selects live vs mock mode based on XAI_API_KEY presence.
     """
@@ -608,9 +608,9 @@ def get_unanalyzed_articles(limit: int = 100) -> list[dict]:
 # Market Briefing Generator
 # ─────────────────────────────────────────────────────────────────────────────
 
-_BRIEFING_SYSTEM_PROMPT = """You advise the leadership of a German automobile dealer group — 24 Standorte across six Bundesländer, German and European volume plus premium franchises, segment mix SUV 33% / Kompaktklasse 22% / Kombi 18% / Kleinwagen 13% / Limousine 8%. Roughly two thirds of units go to commercial (gewerblich) buyers — fleet and Dienstwagen — and the book runs on Leasing and Schlussratenfinanzierung rather than cash.
+_BRIEFING_SYSTEM_PROMPT = """You advise the leadership of a German automobile dealer group, 24 Standorte across six Bundesländer, German and European volume plus premium franchises, segment mix SUV 33% / Kompaktklasse 22% / Kombi 18% / Kleinwagen 13% / Limousine 8%. Roughly two thirds of units go to commercial (gewerblich) buyers, fleet and Dienstwagen, and the book runs on Leasing and Schlussratenfinanzierung rather than cash.
 Write a short weekly read for the group's Standortleiter and the Finanzierungs- / Gebrauchtwagen desks, using only the signal data provided.
-Talk about the group's own showroom demand, stocking, pricing, offers and financing — not "the market".
+Talk about the group's own showroom demand, stocking, pricing, offers and financing, not "the market".
 Structure your response with exactly three clearly labeled sections:
 
 WHAT'S MOVING DEMAND
@@ -620,7 +620,7 @@ WHERE THE GROUP IS EXPOSED
 [4-6 bullet points: which segments / Standorte the current signals help or hurt, and by roughly how much]
 
 WHAT TO DO THIS WEEK
-[3 specific, numbered actions — stocking, pricing, incentive timing, or a financing talk-track]
+[3 specific, numbered actions: stocking, pricing, incentive timing, or a financing talk-track]
 
 Use plain text. Do not use markdown formatting."""
 
@@ -630,7 +630,7 @@ def generate_market_briefing(stats: dict, category_rows: list[dict] | None = Non
     Generate a natural-language market briefing using Grok (or a template in mock mode).
 
     Args:
-        stats:         Output of get_overall_sentiment_stats() — KPI dict.
+        stats:         Output of get_overall_sentiment_stats(), KPI dict.
         category_rows: Optional list of per-category dicts for richer context.
 
     Returns:
@@ -688,7 +688,7 @@ def generate_market_briefing(stats: dict, category_rows: list[dict] | None = Non
             )
             return response.choices[0].message.content.strip()
         except Exception as e:
-            logger.warning("Grok briefing generation failed: %s — using template", e)
+            logger.warning("Grok briefing generation failed: %s, using template", e)
             # Fall through to mock template
 
     # ── Mock / fallback template ─────────────────────────────────────────
@@ -714,12 +714,12 @@ def generate_market_briefing(stats: dict, category_rows: list[dict] | None = Non
 
     exposure_lines = []
     for cat, chg in (seg_up[:2] + seg_down[:2]):
-        exposure_lines.append(f"- {cat}: news is running {chg:+.1f}% — {'stock and hold margin' if chg > 0 else 'watch days-supply, be ready with incentives'}.")
+        exposure_lines.append(f"- {cat}: news is running {chg:+.1f}%, {'stock and hold margin' if chg > 0 else 'watch days-supply, be ready with incentives'}.")
     if not exposure_lines:
-        exposure_lines = ["- No segment is showing a clear news-driven move this period — nothing to act on yet."]
+        exposure_lines = ["- No segment is showing a clear news-driven move this period, nothing to act on yet."]
 
     action_2 = (
-        f"Pull forward incentive spend on {top_down} — the news is against that segment and moving the metal matters more than holding gross right now."
+        f"Pull forward incentive spend on {top_down}, the news is against that segment and moving the metal matters more than holding gross right now."
         if top_down else
         "Hold incentive spend where it is; no segment needs a defensive push this week."
     )
@@ -730,7 +730,7 @@ Over the next ~30 days the group's news signal is {net_word} ({net_signal:+.1f}%
 WHERE THE GROUP IS EXPOSED
 {chr(10).join(exposure_lines)}
 - Every unit is imported, so customs-duty, VAT and shipping headlines hit landed cost across the whole book at once.
-- Finance news moves faster than anything else — a CBUAE / EIBOR rate change shows up in showroom traffic within a few weeks.
+- Finance news moves faster than anything else, a CBUAE / EIBOR rate change shows up in showroom traffic within a few weeks.
 
 WHAT TO DO THIS WEEK
 1. Keep {top_up} stock full at the higher-volume rooftops; that is where the supportive signal is concentrated.
@@ -765,9 +765,9 @@ if __name__ == "__main__":
 
     test_articles = [
         {"article_id": 1, "title": "Neuzulassungen steigen: Rabatte und 0-Prozent-Finanzierung locken Käufer"},
-        {"article_id": 2, "title": "Spritpreise bleiben stabil — Entlastung bei den Unterhaltskosten"},
+        {"article_id": 2, "title": "Spritpreise bleiben stabil: Entlastung bei den Unterhaltskosten"},
         {"article_id": 3, "title": "EZB senkt den Leitzins erneut, Leasingraten dürften nachgeben"},
-        {"article_id": 4, "title": "Immer mehr Autohäuser insolvent — Autohandel unter Druck"},
+        {"article_id": 4, "title": "Immer mehr Autohäuser insolvent, Autohandel unter Druck"},
         {"article_id": 5, "title": "IG Metall ruft zu Protest gegen Einschnitte in der Autoindustrie auf"},
     ]
 

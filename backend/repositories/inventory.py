@@ -209,7 +209,7 @@ def get_lease_maturity_recapture(session: Session, filters: dict = None,
                                  days_ahead: int = 90,
                                  as_of: date = None) -> pd.DataFrame:
     """
-    Customers whose lease matures inside the window — a lease return is also a
+    Customers whose lease matures inside the window, a lease return is also a
     shopper who needs a replacement vehicle in the next quarter.
     """
     if as_of is None:

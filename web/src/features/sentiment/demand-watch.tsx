@@ -22,7 +22,7 @@ const COLOR = { up: "var(--success)", down: "var(--destructive)", neutral: "var(
 export function DemandWatch({ stats, articles }: { stats: SentimentOverview["stats"]; articles: Article[] }) {
   const { t, tv, lang } = usePresentation();
   const { apiParams } = useFilters();
-  const themeName = (key: string | null) => (key && hasTranslation(lang, `sa.theme.${key}`) ? t(`sa.theme.${key}`) : (key ?? "—"));
+  const themeName = (key: string | null) => (key && hasTranslation(lang, `sa.theme.${key}`) ? t(`sa.theme.${key}`) : (key ?? "–"));
 
   const drivers = useMemo(
     () => themeDrivers(articles).map((d) => ({ name: themeName(d.theme), value: d.mean })).sort((a, b) => a.value - b.value),

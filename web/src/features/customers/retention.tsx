@@ -27,7 +27,7 @@ const PAGE_SIZE = 20;
 const ALL_STORES = "__all__";
 const BAND_COLOR: Record<string, string> = {
   Active: "var(--success)",
-  "In cycle — due back": "var(--chart-1)",
+  "In cycle: due back": "var(--chart-1)",
   "Going quiet": "var(--warning)",
   "Likely lost": "var(--destructive)",
 };
@@ -59,7 +59,7 @@ export function Retention({ nav }: { nav: ReactNode }) {
         }
         const bands = d.book ?? [];
         const book = bands.filter((b) => b.customers > 0).map((b) => ({ ...b, fill: BAND_COLOR[b.band] ?? "var(--chart-1)" }));
-        const dueBack = bands.find((b) => b.band === "In cycle — due back")?.customers ?? 0;
+        const dueBack = bands.find((b) => b.band === "In cycle: due back")?.customers ?? 0;
         const bookConfig = { customers: { label: t("cu.buyers"), color: "var(--chart-1)" } } satisfies ChartConfig;
         return (
           <div className="space-y-8">

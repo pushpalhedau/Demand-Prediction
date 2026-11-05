@@ -12,7 +12,7 @@ from backend.repositories._filters import apply_sale_filters, shift_years
 
 def get_dealer_performance_leaderboard(session: Session, filters: dict = None) -> pd.DataFrame:
     """
-    Per-rooftop operating scorecard for the Store Performance tab — EVERY store in
+    Per-rooftop operating scorecard for the Store Performance tab, EVERY store in
     the group (not a top-N leaderboard), with the numbers a multi-store operator
     actually manages by:
 
@@ -20,7 +20,7 @@ def get_dealer_performance_leaderboard(session: Session, filters: dict = None) -
       ttm_units            trailing-12-month units to the window end
       prior_ttm_units      the 12 months before that
       yoy_units_pct        ttm vs prior-ttm growth (NOT full-window vs shifted
-                           window — over a multi-year sidebar range that just
+                           window: over a multi-year sidebar range that just
                            shows "everything grew"; the trailing-12 framing is
                            the one a GM means and it surfaces real laggards)
       annual_target_units  the store's own plan (Dealer.annual_target_units)
@@ -67,7 +67,7 @@ def get_dealer_performance_leaderboard(session: Session, filters: dict = None) -
 
     df["close_rate"] = df.pop("td_converted") / df["deal_rows"].clip(lower=1)
 
-    # Trailing-12-month units (to the window end) and the 12 months before it —
+    # Trailing-12-month units (to the window end) and the 12 months before it,
     # for attainment vs the store's own target and for a YoY that means what a
     # GM means by "vs last year" (same framing as get_target_attainment and
     # Comparative Analytics §1; the sidebar *start* date does not affect these).

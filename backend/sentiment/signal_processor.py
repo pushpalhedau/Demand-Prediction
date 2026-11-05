@@ -1,5 +1,5 @@
 """
-Signal Processor — orchestrates the full sentiment pipeline.
+Signal Processor: orchestrates the full sentiment pipeline.
 
 Execution order:
   1. Fetch fresh articles from GDELT (all NA auto themes)
@@ -11,10 +11,10 @@ Execution order:
      (one row per date × vehicle_category; used as Prophet regressors)
 
 Entry points:
-  run_full_pipeline()  — called from the dashboard's Refresh button
-  recompute_daily_summaries() — can be called standalone to refresh aggregates
-  get_daily_summaries()       — returns a DataFrame ready for Prophet
-  get_overall_sentiment_stats() — KPI dict for the dashboard header cards
+  run_full_pipeline(): called from the dashboard's Refresh button
+  recompute_daily_summaries(): can be called standalone to refresh aggregates
+  get_daily_summaries(): returns a DataFrame ready for Prophet
+  get_overall_sentiment_stats(): KPI dict for the dashboard header cards
 """
 
 import logging
@@ -72,7 +72,7 @@ def run_full_pipeline(
     # ── Step 1: Fetch fresh articles ─────────────────────────────────────
     # Google News RSS is the primary source: no key, no rate limit, reliable
     # from any network. GDELT is kept as a fallback for when RSS returns
-    # nothing — its free Doc API rate-limits whole IP ranges hard (HTTP 429)
+    # nothing: its free Doc API rate-limits whole IP ranges hard (HTTP 429)
     # and frequently will not serve at all, so it can't be relied on first.
     logger.info("Pipeline | Step 1: Fetching articles (timespan=%s)", timespan)
     raw_articles: list = []
@@ -81,7 +81,7 @@ def run_full_pipeline(
         from backend.sentiment.fetchers.rss_fetcher import fetch_all_themes_rss
         raw_articles = fetch_all_themes_rss(timespan=timespan)
     except Exception as e:
-        logger.warning("RSS fetch failed (%s) — trying GDELT", e)
+        logger.warning("RSS fetch failed (%s): trying GDELT", e)
 
     if not raw_articles:
         try:
@@ -178,7 +178,7 @@ def recompute_daily_summaries() -> dict:
     # Load all analyzed articles with their signals
     rows = get_stored_articles(days_back=3650, analyzed_only=True)  # 10 years back = "all"
     if not rows:
-        logger.info("No analyzed articles — skipping daily summary recompute")
+        logger.info("No analyzed articles: skipping daily summary recompute")
         return {"rows_computed": 0, "categories_covered": []}
 
     df = pd.DataFrame(rows)
@@ -197,7 +197,7 @@ def recompute_daily_summaries() -> dict:
         cat_df = df[df["affected_category"] == category]
         summaries.extend(_compute_daily_stats(cat_df, vehicle_category=category))
 
-    # "All" category — aggregate everything (all categories per date)
+    # "All" category: aggregate everything (all categories per date)
     summaries.extend(_compute_daily_stats(df, vehicle_category=None))
 
     # Persist
@@ -276,7 +276,7 @@ def _safe_mean(series: pd.Series) -> float | None:
 
 # Fallback so the mix-weighting still works if the sales table can't be read
 # (e.g. sentiment pipeline run standalone against an empty DB). Group's own
-# booked mix as of the 2026-08 reseed — see the dealer-positioning changelogs.
+# booked mix as of the 2026-08 reseed, see the dealer-positioning changelogs.
 _DEFAULT_SEGMENT_MIX = {"SUV": 0.49, "Pickup": 0.23, "Sedan": 0.16, "Luxury": 0.09, "EV": 0.03}
 
 _segment_mix_cache: dict[str, float] | None = None
@@ -404,18 +404,18 @@ def ensure_recent_articles_analyzed(limit: int = 30) -> dict:
 
     Without this, compute_live_overall_stats()/compute_live_daily_df() would
     only ever reflect old articles that happen to already have a
-    SentimentSignal — freshly fetched news sits with a sentiment_score of
+    SentimentSignal: freshly fetched news sits with a sentiment_score of
     None until something analyzes it. This lets the Geopolitical Risk KPIs
     pick up fresh cached news directly, without depending on run_full_pipeline()
     (and its live GDELT fetch step, which can be rate-limited) ever completing.
 
     Always uses fast keyword-based mock scoring, regardless of whether live
-    Grok mode is configured — this runs automatically just from opening a
+    Grok mode is configured: this runs automatically just from opening a
     tab, so it deliberately never makes a real (slow, billed) Grok API call.
     Explicit "Refresh Data" clicks still go through analyze_articles() and
     use real Grok analysis when XAI_API_KEY is set.
 
-    Never raises — any failure is swallowed and reported in the returned
+    Never raises: any failure is swallowed and reported in the returned
     dict so callers can proceed with whatever was already analyzed.
     """
     try:
@@ -433,8 +433,8 @@ def ensure_recent_articles_analyzed(limit: int = 30) -> dict:
 def compute_live_daily_df(days_back: int = 90, vehicle_category: str | None = None) -> pd.DataFrame:
     """
     Build daily aggregate rows directly from currently cached, analyzed
-    articles — the same pool the "Recent News" tab reads via
-    get_stored_articles() — instead of the persisted DailySentimentSummary
+    articles: the same pool the "Recent News" tab reads via
+    get_stored_articles(): instead of the persisted DailySentimentSummary
     table. This decouples the Geopolitical Risk charts from needing a full
     fetch -> analyze -> summarize pipeline run to have completed; it just
     reflects whatever's already analyzed in the DB right now.
@@ -467,7 +467,7 @@ def compute_live_daily_df(days_back: int = 90, vehicle_category: str | None = No
 def compute_live_category_summary(days_back: int = 90) -> pd.DataFrame:
     """
     Per-(category, day) sentiment averages computed directly from currently
-    cached, analyzed articles — the same pool as the "Recent News" tab —
+    cached, analyzed articles: the same pool as the "Recent News" tab,
     instead of the persisted DailySentimentSummary table. Used by the
     Economic Signals and AI Insights category breakdowns/heatmap.
 
@@ -509,7 +509,7 @@ def compute_live_overall_stats(days_back: int = 30) -> dict:
     """
     KPI-card stats computed directly from currently cached, analyzed articles
     (the same pool as the "Recent News" tab), instead of the persisted
-    DailySentimentSummary table. Always reflects what's in the DB right now —
+    DailySentimentSummary table. Always reflects what's in the DB right now,
     no dependency on run_full_pipeline()'s summarize step having completed.
 
     Returns the same shape as get_overall_sentiment_stats().
@@ -553,7 +553,7 @@ def compute_live_overall_stats(days_back: int = 30) -> dict:
         "segment_changes":   segment_changes,
         # legacy key name kept for the Prophet regressor column; this is a
         # demand-pressure read (impact scaled by the share of headwind news),
-        # not a geopolitical measure — the UI labels it "demand pressure".
+        # not a geopolitical measure: the UI labels it "demand pressure".
         "geopolitical_risk": round(avg_impact * neg_ratio, 3),
         "total_articles":    total_articles,
         "positive_pct":      round(total_pos / total_articles * 100, 1) if total_articles else 0.0,

@@ -26,7 +26,7 @@ REASON_PLAY = {
 # Where a buyer sits in the ownership cycle, by months since their last deal (or an active lease).
 BOOK_BANDS = [
     ("Active", 0, 24),
-    ("In cycle — due back", 24, 48),
+    ("In cycle: due back", 24, 48),
     ("Going quiet", 48, 84),
     ("Likely lost", 84, 10_000),
 ]

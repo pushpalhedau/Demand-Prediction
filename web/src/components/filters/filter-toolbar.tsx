@@ -28,9 +28,9 @@ function FilterSelect({
   const { t } = usePresentation();
   return (
     <Select value={value || ALL} onValueChange={(v) => onChange(v === ALL ? "" : v)}>
-      <SelectTrigger size="sm" className="h-9 min-w-[7.5rem] gap-2" aria-label={label}>
-        <span className="text-muted-foreground text-xs">{label}</span>
-        <SelectValue />
+      <SelectTrigger size="sm" className="bg-card hover:bg-card/80 h-9 min-w-[7.5rem] gap-2 rounded-full border-0 px-4 shadow-none dark:bg-card" aria-label={label}>
+        <span className="text-muted-foreground text-xs font-normal">{label}</span>
+        <span className="text-xs font-semibold"><SelectValue /></span>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={ALL}>{t("filter.all")}</SelectItem>

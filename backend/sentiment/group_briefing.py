@@ -1,11 +1,11 @@
 """
-Group Demand & Operations Briefing — the detailed cross-module read behind the
+Group Demand & Operations Briefing, the detailed cross-module read behind the
 Sentiment Analysis tab's "Generate read" button.
 
 `build_briefing_context(filters, sentiment_stats)` gathers a compact snapshot
-from every dashboard module — Executive Overview, Demand Forecasting,
+from every dashboard module: Executive Overview, Demand Forecasting,
 Comparative Analytics, Store Performance, Customer Intelligence, Inventory
-Intelligence — using the existing `database.queries` layer, each block guarded
+Intelligence: using the existing `database.queries` layer, each block guarded
 so one failure never kills the brief.
 
 `generate_group_briefing(context)` turns that into a structured report:
@@ -226,7 +226,7 @@ def _comparative(s, filters, ctx):
     except Exception as e:
         ctx["errors"].append(f"comparative.attribution: {e}")
 
-    # No tariff / import-duty exposure section in this build — deliberately
+    # No tariff / import-duty exposure section in this build, deliberately
     # scoped out. Vehicle.origin still splits Domestic vs Import, but it drives
     # logistics lead time only, not a duty view.
 
@@ -264,11 +264,11 @@ def _store_performance(s, filters, ctx):
                 w = lb2.iloc[0]
                 b = lb2.iloc[-1]
                 p["needs_attention"] = (
-                    f"{w['dealer_name']} — {_num(w['attainment_pct'], 0)}% of target, "
+                    f"{w['dealer_name']}: {_num(w['attainment_pct'], 0)}% of target, "
                     f"{_pct(w.get('yoy_units_pct'))} YoY"
                 )
                 p["carrying_group"] = (
-                    f"{b['dealer_name']} — {_num(b['attainment_pct'], 0)}% of target, "
+                    f"{b['dealer_name']}: {_num(b['attainment_pct'], 0)}% of target, "
                     f"{_pct(b.get('yoy_units_pct'))} YoY"
                 )
         ctx["store_performance"] = p
@@ -301,10 +301,10 @@ def _customer(s, filters, ctx):
                 if not seg.empty:
                     top = seg.index[0]
                     c["top_value_segment"] = (
-                        f"{top} — {_num(seg.iloc[0]['count'])} customers, "
+                        f"{top}: {_num(seg.iloc[0]['count'])} customers, "
                         f"{_money(seg.iloc[0]['sum'])} lifetime"
                     )
-        # due back in market — lease maturities in the next quarter
+        # due back in market: lease maturities in the next quarter
         try:
             lm = inventory_repo.get_lease_maturity_recapture(s, filters, days_ahead=90)
             c["lease_returns_next_90d"] = int(len(lm)) if lm is not None else 0
@@ -420,9 +420,9 @@ def _system_prompt() -> str:
         "desk. For EACH section below give: (a) where the group stands (the numbers, in plain terms), "
         "(b) what is notable: triggers, risks and opportunities, and (c) the specific action to take.\n\n"
         "Sections, in order:\n"
-        "1. HEADLINE READ\n2. EXECUTIVE OVERVIEW\n3. DEMAND OUTLOOK\n4. COMPARATIVE — VS LAST YEAR\n"
+        "1. HEADLINE READ\n2. EXECUTIVE OVERVIEW\n3. DEMAND OUTLOOK\n4. COMPARATIVE: VS LAST YEAR\n"
         "5. STORE PERFORMANCE\n6. CUSTOMER INTELLIGENCE\n7. INVENTORY INTELLIGENCE\n"
-        "8. THIS WEEK — PRIORITY ACTIONS\n\n"
+        "8. THIS WEEK: PRIORITY ACTIONS\n\n"
         "Plain text only. No markdown symbols."
     )
 
@@ -445,7 +445,7 @@ def generate_group_briefing(context: dict) -> str:
             if txt:
                 return txt
         except Exception as e:
-            logger.warning("Grok group briefing failed: %s — using template", e)
+            logger.warning("Grok group briefing failed: %s: using template", e)
     return _template_briefing(context)
 
 
@@ -481,7 +481,7 @@ def _template_briefing(ctx: dict) -> str:
     hl = []
     if att is not None:
         hl.append(f"the group is at {_num(att, 0)}% of the network's own annual plan"
-                  + (" — behind" if att < 97 else " — on/ahead of plan"))
+                  + (", behind" if att < 97 else ", on/ahead of plan"))
     if u_yoy is not None:
         hl.append(f"units are running {_pct(u_yoy)} vs last year")
     if news is not None:
@@ -521,13 +521,13 @@ def _template_briefing(ctx: dict) -> str:
     if att is not None and att < 95:
         L.append(f"     - Behind plan at {_num(att, 0)}%. Push the TTM gap through the strongest "
                  "rooftops and the top-3 models; don't spread the effort evenly.")
-        P.append(("P?", f"Close the plan gap ({_num((ex.get('annual_target') or 0) - (ex.get('ttm_units') or 0))} units) — GMs, focus stock + floor traffic on the top-selling models."))
+        P.append(("P?", f"Close the plan gap ({_num((ex.get('annual_target') or 0) - (ex.get('ttm_units') or 0))} units): GMs, focus stock + floor traffic on the top-selling models."))
     elif att is not None:
-        L.append(f"     - On plan at {_num(att, 0)}%. Protect gross — resist discounting into a market you're already winning.")
+        L.append(f"     - On plan at {_num(att, 0)}%. Protect gross, resist discounting into a market you're already winning.")
     if ex.get("finance_lease_delta") is not None and ex["finance_lease_delta"] < -1:
         L.append("     - F&I penetration is slipping YoY. Re-brief the desk on lender menus and "
                  "lease vs. finance positioning; every cash deal is lost F&I gross.")
-        P.append(("P?", "F&I desk — rebuild the lender menu and lease presentation; penetration is down YoY."))
+        P.append(("P?", "F&I desk: rebuild the lender menu and lease presentation; penetration is down YoY."))
     if ex.get("avg_discount_delta") is not None and ex["avg_discount_delta"] > 0.5:
         L.append("     - Discounting is up YoY. Check it's buying incremental volume and not just "
                  "margin give-back on deals that would have closed anyway.")
@@ -552,7 +552,7 @@ def _template_briefing(ctx: dict) -> str:
     if do.get("run_rate_delta_pct") is not None and do["run_rate_delta_pct"] < -3:
         L.append("     - Run-rate is cooling. Tighten orders on the slow segments now rather than "
                  "carrying the stock into aging.")
-        P.append(("P?", "Ordering — trim the next order on the cooling segments; run-rate is down 3%+."))
+        P.append(("P?", "Ordering: trim the next order on the cooling segments; run-rate is down 3%+."))
     if seg:
         worst = min(seg.items(), key=lambda x: x[1])
         best = max(seg.items(), key=lambda x: x[1])
@@ -568,7 +568,7 @@ def _template_briefing(ctx: dict) -> str:
     L.append("")
 
     # ── 4. COMPARATIVE ──────────────────────────────────────────
-    L.append("4. COMPARATIVE — VS LAST YEAR")
+    L.append("4. COMPARATIVE: VS LAST YEAR")
     if cp.get("total_yoy_pct") is not None:
         line = f"     - Group YoY: {_pct(cp['total_yoy_pct'])} units"
         if cp.get("controllable_yoy_pct") is not None:
@@ -586,7 +586,7 @@ def _template_briefing(ctx: dict) -> str:
                  f"strongest: {cp.get('execution_best', 'n/a')}")
     L.append("   Triggers & recommendations:")
     if cp.get("laggards"):
-        P.append(("P?", f"Store ops — sit down with {cp['laggards'][0].split(' (')[0]} (biggest YoY drag); "
+        P.append(("P?", f"Store ops: sit down with {cp['laggards'][0].split(' (')[0]} (biggest YoY drag); "
                         "review stock, floor coverage and lead handling."))
         L.append(f"     - {cp['laggards'][0].split(' (')[0]} is the biggest single drag on the YoY "
                  "number. That's where a store visit pays back fastest.")
@@ -610,10 +610,10 @@ def _template_briefing(ctx: dict) -> str:
                  + (f", {_num(rng[0], 0)}–{_num(rng[1], 0)}% by store" if rng else ""))
     L.append("   Triggers & recommendations:")
     if sp.get("needs_attention"):
-        store = sp["needs_attention"].split(" — ")[0]
+        store = sp["needs_attention"].split(": ")[0]
         L.append(f"     - {store} is the lowest pace-to-target. Get a 30-day plan from that GM: "
                  "stock mix, appointment set/show rate, and used-to-new ratio.")
-        P.append(("P?", f"{store} — GM to deliver a 30-day recovery plan (lowest pace vs target)."))
+        P.append(("P?", f"{store}: GM to deliver a 30-day recovery plan (lowest pace vs target)."))
     if sp.get("close_rate_range_pct") and (sp["close_rate_range_pct"][1] - sp["close_rate_range_pct"][0]) > 15:
         L.append("     - Close-rate spread across stores is wide. Have the strongest closer walk "
                  "the weakest store's floor process for a day.")
@@ -637,9 +637,9 @@ def _template_briefing(ctx: dict) -> str:
         L.append(f"     - Highest-value segment: {cu['top_value_segment']}")
     L.append("   Triggers & recommendations:")
     if cu.get("lease_returns_next_90d"):
-        L.append("     - Work the lease returns first — highest-intent list you have. Assign each "
+        L.append("     - Work the lease returns first: highest-intent list you have. Assign each "
                  "to the originating store's BDC with a payment-matched replacement quote.")
-        P.append(("P?", f"BDC — outbound the {_num(cu['lease_returns_next_90d'])} lease returns due "
+        P.append(("P?", f"BDC: outbound the {_num(cu['lease_returns_next_90d'])} lease returns due "
                         "this quarter with a payment-matched replacement offer."))
     if cu.get("churn_risk_flagged"):
         L.append("     - Put the churn-risk names on a service-first re-engagement track; a "
@@ -670,24 +670,24 @@ def _template_briefing(ctx: dict) -> str:
     if iv.get("network_days_supply") is not None and iv["network_days_supply"] < 45:
         L.append(f"     - Days of supply is thin ({_num(iv['network_days_supply'], 0)}). Expedite the "
                  "reorder lines on the fast movers before you lose sales to no-stock.")
-        P.append(("P?", "Ordering — expedite the stockout-risk reorder lines; network days-supply under 45."))
+        P.append(("P?", "Ordering: expedite the stockout-risk reorder lines; network days-supply under 45."))
     elif iv.get("network_days_supply") is not None and iv["network_days_supply"] > 85:
         L.append(f"     - Days of supply is heavy ({_num(iv['network_days_supply'], 0)}). Slow "
                  "incoming orders and move the overstock lines with a targeted spiff.")
-        P.append(("P?", "Ordering — hold incoming orders and spiff the overstocked lines; days-supply over 85."))
+        P.append(("P?", "Ordering: hold incoming orders and spiff the overstocked lines; days-supply over 85."))
     if iv.get("aging_90plus_units"):
         L.append(f"     - {_num(iv['aging_90plus_units'])} units past 90 days are burning holding "
                  "cost daily. Price-to-market this week and give the sales team a clear aged-unit spiff.")
-        P.append(("P?", f"Used/new desk — reprice and spiff the {_num(iv['aging_90plus_units'])} units aged 90+ days."))
+        P.append(("P?", f"Used/new desk: reprice and spiff the {_num(iv['aging_90plus_units'])} units aged 90+ days."))
     if iv.get("lease_returns_in_money"):
         L.append(f"     - {iv['lease_returns_in_money']} lease returns are coming back in the money. "
                  "Pull them into inventory rather than grounding to auction.")
     L.append("")
 
     # ── 8. PRIORITY ACTIONS ────────────────────────────────────
-    L.append("8. THIS WEEK — PRIORITY ACTIONS")
+    L.append("8. THIS WEEK: PRIORITY ACTIONS")
     if not P:
-        L.append("   No red flags in the snapshot — hold the plan, protect gross, keep scanning "
+        L.append("   No red flags in the snapshot: hold the plan, protect gross, keep scanning "
                  "the news feed.")
     else:
         for i, (_, action) in enumerate(P[:6], 1):
@@ -717,12 +717,12 @@ def _biggest_opp(ctx):
     iv = ctx.get("inventory", {}) or {}
     do = ctx.get("demand_outlook", {}) or {}
     if cu.get("lease_returns_next_90d") and cu["lease_returns_next_90d"] > 20:
-        return f"{_num(cu['lease_returns_next_90d'])} lease maturities in the next 90 days — the highest-intent list in the CRM"
+        return f"{_num(cu['lease_returns_next_90d'])} lease maturities in the next 90 days, the highest-intent list in the CRM"
     if iv.get("lease_returns_in_money") and iv["lease_returns_in_money"] > 10:
         return f"{iv['lease_returns_in_money']} in-the-money lease returns to retain rather than auction"
     seg = do.get("news_segment_changes") or {}
     up = [(k, v) for k, v in seg.items() if k != "All" and (v or 0) > 0.3]
     if up:
         k, v = max(up, key=lambda x: x[1])
-        return f"the news supports {k} demand ({_pct(v)}) — keep it stocked and hold margin"
+        return f"the news supports {k} demand ({_pct(v)}), keep it stocked and hold margin"
     return None

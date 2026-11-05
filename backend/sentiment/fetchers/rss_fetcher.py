@@ -132,7 +132,7 @@ def _domain_from(source_url: str | None, source_name: str | None) -> str | None:
 
 
 def _split_title(raw_title: str) -> str:
-    """Google News appends ' - <Source>' to every headline — drop it."""
+    """Google News appends ' - <Source>' to every headline: drop it."""
     if not raw_title:
         return ""
     return raw_title.rsplit(" - ", 1)[0].strip() if " - " in raw_title else raw_title.strip()

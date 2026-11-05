@@ -167,7 +167,7 @@ class Sale(Base):
     marketing_channel = Column(Text, nullable=True)
     season_multiplier = Column(Float, nullable=True)
 
-    # Lease contract terms — populated only for lease deals; NULL otherwise on
+    # Lease contract terms: populated only for lease deals; NULL otherwise on
     # purpose (a cash deal has no maturity date, and inventing one would invent
     # lease returns that never happen).
     lease_term_months = Column(Integer, nullable=True)
@@ -249,7 +249,7 @@ class ExternalFactor(Base):
     quarter = Column(Text, nullable=True)
     region = Column(Text, nullable=True)
 
-    # Fuel and energy — per litre in the tenant's currency (gallon sources are converted)
+    # Fuel and energy: per litre in the tenant's currency (gallon sources are converted)
     petrol_price_per_litre = Column(Float, nullable=True)
     diesel_price_per_litre = Column(Float, nullable=True)
     crude_oil_price_usd = Column(Float, nullable=True)                # Brent/WTI benchmark, quoted in USD globally

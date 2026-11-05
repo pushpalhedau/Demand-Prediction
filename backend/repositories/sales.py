@@ -38,7 +38,7 @@ def get_executive_kpis(session: Session, filters: dict = None) -> dict:
     Core KPIs for the dealer-group Executive Overview.
 
     Every figure is the group's own booked retail volume/revenue for the
-    filtered window — no market extrapolation. KPIs are chosen for a dealer
+    filtered window: no market extrapolation. KPIs are chosen for a dealer
     principal / GM audience: volume, revenue, pace against the store network's
     own sales targets, and how much of the business is financed vs. cash.
     """
@@ -109,7 +109,7 @@ def get_target_attainment(session: Session, filters: dict = None) -> dict:
     """
     Trailing-12-month unit sales for the in-scope stores vs. the sum of those
     stores' annual sales targets. This is 'are we on plan?', the number a GM
-    opens the dashboard for — not a share-of-market figure.
+    opens the dashboard for: not a share-of-market figure.
     """
     filters = filters or {}
     end = filters.get("end_date")
@@ -272,7 +272,7 @@ def get_period_trend(session: Session, filters: dict = None) -> pd.DataFrame:
 def get_scope_monthly_trend(session: Session, filters: dict = None) -> pd.DataFrame:
     """
     Monthly booked units and revenue over ALL history for the scope filters
-    (brand / region / segment / fuel) — the sidebar date window is ignored so
+    (brand / region / segment / fuel), the sidebar date window is ignored so
     the calendar-year comparison and its forecast have the full history to work
     from. Columns [date, units, revenue], one row per month, ascending.
     """

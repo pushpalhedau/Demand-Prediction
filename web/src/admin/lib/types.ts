@@ -68,7 +68,7 @@ export interface Job {
   notes: string[];
 }
 
-/** The shape of a single job status lookup — unlike the jobs list, its report is nested, not flattened. */
+/** The shape of a single job status lookup, unlike the jobs list, its report is nested, not flattened. */
 export interface JobStatus {
   id: string;
   status: "queued" | "running" | "succeeded" | "failed";

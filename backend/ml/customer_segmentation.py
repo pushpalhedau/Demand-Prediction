@@ -20,11 +20,11 @@ log = get_logger(__name__)
 # The model clusters on behavioural / financial features a dealer actually
 # groups a customer base by: age, monthly income, credit tier, how many times
 # they've bought from the group, how long since the last deal, deal size, and
-# `years_at_address` (tenure at the current address — a stable-household signal:
+# `years_at_address` (tenure at the current address: a stable-household signal:
 # years and one of fifteen shop, finance and trade-cycle very differently).
 #
-# `nationality` itself is NOT a clustering feature — one-hot-encoding ~18
-# nationalities would swamp the distance metric — but it IS retained on the
+# `nationality` itself is NOT a clustering feature, one-hot-encoding ~18
+# nationalities would swamp the distance metric, but it IS retained on the
 # customer record and surfaced descriptively in Customer Intelligence (the
 # nationality mix of each segment), which is where it is useful and defensible
 # for a UAE market where ~88% of residents are expatriate.
@@ -56,8 +56,8 @@ def load_customer_features(session, as_of: _dt.date = None) -> pd.DataFrame:
     """
     One row per customer with the six segmentation features, joining each
     customer's real deal history from the sales table:
-      recency_days   — days since the customer's last activity / last deal
-      avg_deal_value — mean total_revenue_incl_tax across their deals
+      recency_days: days since the customer's last activity / last deal
+      avg_deal_value: mean total_revenue_incl_tax across their deals
     Customers with no deal on file get recency from last_activity_date and the
     buyer-median deal value (so they still cluster somewhere sensible).
     """
@@ -114,27 +114,27 @@ def _assign_labels(cluster_means: pd.DataFrame) -> dict:
     mapping = {}
     remaining = list(cluster_means.index)
 
-    # Lapsed / At-Risk — the cluster that hasn't been back in the longest.
+    # Lapsed / At-Risk: the cluster that hasn't been back in the longest.
     c = cluster_means.loc[remaining, "recency_days"].idxmax()
     mapping[c] = "Lapsed / At-Risk"
     remaining.remove(c)
 
-    # Loyal Repeat — most lifetime deals of what's left.
+    # Loyal Repeat: most lifetime deals of what's left.
     c = cluster_means.loc[remaining, "number_of_past_purchases"].idxmax()
     mapping[c] = "Loyal Repeat"
     remaining.remove(c)
 
-    # High-Value / Prime — highest income of what's left.
+    # High-Value / Prime: highest income of what's left.
     c = cluster_means.loc[remaining, "annual_income"].idxmax()
     mapping[c] = "High-Value / Prime"
     remaining.remove(c)
 
-    # Value Buyers — smallest average deal value of what's left.
+    # Value Buyers: smallest average deal value of what's left.
     c = cluster_means.loc[remaining, "avg_deal_value"].idxmin()
     mapping[c] = "Value Buyers"
     remaining.remove(c)
 
-    # Core Mainstream — whatever is left (there should be exactly one).
+    # Core Mainstream: whatever is left (there should be exactly one).
     for c in remaining:
         mapping[c] = "Core Mainstream"
     return mapping

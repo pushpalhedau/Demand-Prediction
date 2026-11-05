@@ -13,7 +13,7 @@ def get_customer_segments_data(session: Session, filters: dict = None) -> pd.Dat
     One row per customer in the group's CRM, with the KMeans `customer_segment`
     label and each customer's real booked history (lifetime deals, revenue,
     average deal value, financing mix, months since last deal) joined from the
-    sales table — everything the Customer Intelligence tab needs to describe a
+    sales table: everything the Customer Intelligence tab needs to describe a
     segment as an actionable group rather than a scatter cluster.
 
     `nationality` is selected here purely to DESCRIBE a segment's mix (~15% of
@@ -73,7 +73,7 @@ def get_customer_segments_data(session: Session, filters: dict = None) -> pd.Dat
 def get_customer_book(session: Session, filters: dict = None) -> pd.DataFrame:
     """
     One row per CRM customer, shaped for the Retention & Actions view: identity +
-    segment + credit/income, and — joined from the sales table — first & last
+    segment + credit/income, and: joined from the sales table, first & last
     deal dates, lifetime deals/revenue, the store and vehicle of the most recent
     deal, the customer's own average months-between-purchases (cadence), and the
     nearest upcoming lease maturity (date + vehicle + store). `filters['region']`
@@ -133,7 +133,7 @@ def get_customer_book(session: Session, filters: dict = None) -> pd.DataFrame:
     agg["last_model"] = last_row["model"]
     agg["last_category"] = last_row["vehicle_category"]
 
-    # Average months between consecutive purchases, per repeat buyer — the mean
+    # Average months between consecutive purchases, per repeat buyer, the mean
     # gap is just the span divided by the number of gaps.
     span_days = (agg["last_deal"] - agg["first_deal"]).dt.days
     agg["cadence_months"] = (span_days / (agg["n_deals"] - 1).where(agg["n_deals"] > 1) / 30.44).round(1)

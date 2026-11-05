@@ -157,7 +157,7 @@ function LeadFormView({ form }: { form: LeadForm }) {
             (v) => set("store", v),
             (v) => {
               const s = form.stores.find((x) => x.store === v);
-              return s ? `${s.store} — ${s.city}, ${s.region}` : v;
+              return s ? `${s.store}: ${s.city}, ${s.region}` : v;
             },
           )}
           <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-3">

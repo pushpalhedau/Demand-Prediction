@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { FilterToolbar } from "@/components/filters/filter-toolbar";
 import { ErrorState } from "@/components/data/states";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage } from "@/components/ui/breadcrumb";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -61,7 +62,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Separator orientation="vertical" className="mx-1 h-4" />
           <Breadcrumb>
             <BreadcrumbList>
-              <BreadcrumbItem className="text-muted-foreground hidden sm:block">{me.organisation.name}</BreadcrumbItem>
+              <BreadcrumbItem>
+                <BreadcrumbLink asChild>
+                  <Link href="/">{t("app.home")}</Link>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
               <BreadcrumbItem>
                 <BreadcrumbPage>{current ? t(current.key) : ""}</BreadcrumbPage>
               </BreadcrumbItem>

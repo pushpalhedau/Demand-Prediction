@@ -90,7 +90,7 @@ export function BottomLine({ stats, articles, runrate }: { stats: Stats; article
     const lead = drivers[0];
     if (lead) {
       const exposureKey = `sa.exp.${lead.theme}`;
-      parts.push(`${t("sa.bl.driver", { label: themeName(lead.theme) })} ${hasTranslation(lang, exposureKey) ? `— ${t(exposureKey)}.` : `(${pct(lead.mean)}).`}`);
+      parts.push(`${t("sa.bl.driver", { label: themeName(lead.theme) })}${hasTranslation(lang, exposureKey) ? `: ${t(exposureKey)}.` : ` (${pct(lead.mean)}).`}`);
     }
     if (segments.length) parts.push(`${t("sa.bl.exposed")}${segments.map(([s, v]) => `${tv(s)} (${pct(v)})`).join(", ")}.`);
     const first = segments[0];

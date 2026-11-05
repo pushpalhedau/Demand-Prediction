@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartFrame } from "@/components/charts/chart-frame";
-import { FORECAST_STROKE, ForecastGradient, XMarker } from "@/components/charts/forecast-marks";
+import { FORECAST_STROKE, ForecastGradient } from "@/components/charts/forecast-marks";
 import { valueTip } from "@/components/charts/tooltip";
 import { PanelSkeleton } from "@/components/data/chart-card";
 import { MetricStrip, MetricStripSkeleton, type Metric } from "@/components/data/metric-strip";
@@ -96,7 +96,6 @@ function Tracked({ data: d, measure, toggle }: { data: Tracking; measure: Measur
     booked: { label: t("cmp.booked", { year }), color: "var(--chart-1)" },
     forecast: { label: t("cmp.forecast", { year }), color: "var(--brand-to)" },
   } satisfies ChartConfig;
-  const lastBooked = [...rows].reverse().find((r) => r.booked != null);
 
   return (
     <>
@@ -125,7 +124,6 @@ function Tracked({ data: d, measure, toggle }: { data: Tracking; measure: Measur
               <Line dataKey="last_year" stroke="var(--color-last_year)" strokeWidth={2} strokeDasharray="2 4" dot={{ r: 2.5 }} connectNulls />
               <Line dataKey="booked" stroke="var(--color-booked)" strokeWidth={2.5} dot={{ r: 3 }} connectNulls />
               {d.has_forecast && <Line dataKey="forecast" stroke={FORECAST_STROKE} strokeWidth={2.75} strokeLinecap="round" dot={{ r: 2.5, fill: "var(--brand-to)", strokeWidth: 0 }} connectNulls />}
-              {d.has_forecast && lastBooked && <ReferenceDot x={lastBooked.label} y={lastBooked.booked ?? 0} ifOverflow="visible" shape={(p: { cx?: number; cy?: number }) => <XMarker cx={p.cx} cy={p.cy} />} />}
             </LineChart>
           </ChartContainer>
         )}

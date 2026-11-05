@@ -5,8 +5,8 @@ GDELT (Global Database of Events, Language, and Tone) is a free, real-time
 global news database with no API key required.
 
 Two data products used here:
-  1. ArtList  — list of matching news articles (title, url, date, domain, country)
-  2. TimelineTone — daily average tone time-series for a search query
+  1. ArtList: list of matching news articles (title, url, date, domain, country)
+  2. TimelineTone: daily average tone time-series for a search query
 
 Flow:
   fetch_all_themes()
@@ -53,7 +53,7 @@ class GdeltQueryError(RuntimeError):
     "Parentheses may only be used around OR'd statements.") rather than an
     error status. Without this, resp.json() just raises ValueError, the retry
     loop swallows it, and the caller sees an empty article list that is
-    indistinguishable from "no news matched" — which is how a hard syntax
+    indistinguishable from "no news matched", which is how a hard syntax
     error silently surfaced as "0 articles fetched".
     """
 
@@ -82,7 +82,7 @@ DE_AUTO_QUERIES: list[dict] = [
         #     implicit-AND group in parens makes GDELT reject the whole query
         #     with "Parentheses may only be used around OR'd statements."
         #   - Scope to Germany with sourcecountry:GM (GDELT's FIPS code for
-        #     Germany — NOT "DE", which GDELT does not recognise).
+        #     Germany: NOT "DE", which GDELT does not recognise).
         # "keywords" is used by _infer_theme() for bucketing combined-query
         # results; it must stay plain words (no quotes/OR) for that matching.
         "query": '("new car sales" OR "car registrations" OR "auto sales" OR dealership OR showroom) sourcecountry:GM',
@@ -198,7 +198,7 @@ def _parse_gdelt_date(raw: str) -> date | None:
 # GDELT requires at least 1 request per 5 seconds (free tier policy).
 # The documented limit is one request per 5 seconds, but in practice GDELT
 # still returns 429 at much wider gaps for large (250-record) responses, so
-# 10s is the floor here — a multi-slice refresh needs the headroom.
+# 10s is the floor here: a multi-slice refresh needs the headroom.
 _GDELT_MIN_INTERVAL = 10.0
 _last_request_time: float = 0.0
 
@@ -236,10 +236,10 @@ def _get(url: str, params: dict, retries: int = 3):
                 resp = requests.get(url, params=params, timeout=30)
 
                 if resp.status_code == 429:
-                    # GDELT says "one every 5 seconds" — wait longer before retry
+                    # GDELT says "one every 5 seconds", wait longer before retry
                     retry_after = float(resp.headers.get("Retry-After", base_wait * (2 ** attempt)))
                     logger.warning(
-                        "GDELT 429 (attempt %d/%d) — waiting %.0fs before retry",
+                        "GDELT 429 (attempt %d/%d): waiting %.0fs before retry",
                         attempt + 1, retries, retry_after,
                     )
                     if attempt < retries - 1:
@@ -255,8 +255,8 @@ def _get(url: str, params: dict, retries: int = 3):
                 logger.warning("GDELT HTTP error %s (attempt %d/%d)", e, attempt + 1, retries)
             except ValueError:
                 # A 200 that isn't JSON means GDELT rejected the query itself.
-                # Retrying is pointless — the query will be rejected identically
-                # every time — so fail loudly with the API's own message.
+                # Retrying is pointless: the query will be rejected identically
+                # every time: so fail loudly with the API's own message.
                 body = (resp.text or "").strip()
                 if resp.status_code == 200 and body:
                     raise GdeltQueryError(body[:300]) from None
@@ -292,7 +292,7 @@ def fetch_articles_for_query(
         timespan:    e.g. "7d", "30d", "90d". Ignored when start/end are given.
         max_records: 1-250 (GDELT hard cap is 250).
         start, end:  Explicit window. Used instead of `timespan` so callers can
-            walk backwards in slices — see fetch_all_themes(slice_days=...).
+            walk backwards in slices: see fetch_all_themes(slice_days=...).
 
     Returns:
         List of raw article dicts from GDELT, English only.
@@ -342,7 +342,7 @@ def _timespan_days(timespan: str) -> int:
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Relevance gate. GDELT's combined OR-query drags in a lot of noise that is not
-# US retail-vehicle-demand news — micro-cap "short interest" filings, generic
+# US retail-vehicle-demand news: micro-cap "short interest" filings, generic
 # personal-finance listicles, local crime/accident reports that merely mention
 # a "truck". A headline must hit at least one demand-relevant term AND not look
 # like pure off-topic noise to be kept and scored.
@@ -410,7 +410,7 @@ def _is_relevant(article: dict) -> bool:
 
 
 def _title_key(article: dict) -> str:
-    """Normalised title for near-duplicate detection — GDELT returns the same
+    """Normalised title for near-duplicate detection, GDELT returns the same
     wire story under many domains/URLs."""
     t = (article.get("title") or "").lower()
     return "".join(ch for ch in t if ch.isalnum() or ch == " ").split(" - ")[0].strip()[:70]
@@ -425,7 +425,7 @@ def _infer_theme(article: dict) -> dict:
     title = (article.get("title") or "").lower()
     best, best_score = DE_AUTO_QUERIES[0], -1
     for q in DE_AUTO_QUERIES:
-        # Match against the curated "keywords" list, NOT q["query"] — the query
+        # Match against the curated "keywords" list, NOT q["query"]: the query
         # string now contains GDELT syntax (quotes, OR, sourcecountry:) that
         # would otherwise be treated as matchable words.
         score = sum(1 for w in q["keywords"] if w in title)
@@ -462,7 +462,7 @@ def fetch_all_themes(
             becomes one article's read rather than an average across several.
         combine_queries:        When True (default), issues ONE GDELT call
             covering all themes via an OR'd query instead of one call per
-            theme — 6x fewer requests, much faster, and far less likely to
+            theme: 6x fewer requests, much faster, and far less likely to
             trip GDELT's 429 rate limit. Each returned article is tagged with
             its best-matching theme afterward via keyword overlap against the
             title (see _infer_theme). Set False to fall back to the slower,
@@ -635,7 +635,7 @@ def save_articles_to_db(articles: list[dict]) -> dict[str, int]:
     inserted = skipped = errors = 0
 
     try:
-        # One query to load all existing URLs — avoids per-row SELECT
+        # One query to load all existing URLs, avoids per-row SELECT
         existing_urls: set = {
             row[0] for row in session.query(NewsArticle.url).all()
         }
@@ -718,7 +718,7 @@ def fetch_tone_timeline(
             "timespan": timespan,
         })
     except (GdeltUnavailableError, GdeltQueryError) as e:
-        # Timelines only feed trend charts — a missing one shouldn't abort a
+        # Timelines only feed trend charts, a missing one shouldn't abort a
         # refresh the way a failed article fetch should.
         logger.warning("Tone timeline unavailable for '%s': %s", query, e)
         return []
@@ -728,7 +728,7 @@ def fetch_tone_timeline(
 
     # GDELT TimelineTone returns:
     # {"timeline": [{"date": "20240101T000000Z", "value": -1.45}, ...]}
-    # OR nested under a key like "data" — handle both
+    # OR nested under a key like "data", handle both
     raw_timeline = data.get("timeline") or data.get("data") or []
 
     result = []
@@ -818,7 +818,7 @@ def get_stored_articles(
 
 def get_article_stats() -> dict:
     """
-    Quick summary stats on stored articles — used for dashboard KPI cards.
+    Quick summary stats on stored articles, used for dashboard KPI cards.
 
     Returns:
         {"total_articles": N, "analyzed_articles": N, "oldest_date": date, "newest_date": date}

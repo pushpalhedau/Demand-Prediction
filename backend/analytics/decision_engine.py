@@ -1,5 +1,5 @@
 """
-Executive decision engine — turns the dealer group's own transaction and
+Executive decision engine: turns the dealer group's own transaction and
 inventory data into a ranked list of prescriptive plays, each with a modelled
 dollar impact and a confidence, plus a forward 12-month landing vs. plan.
 
@@ -10,7 +10,7 @@ current stock position, each store's own economics and plan, and turns it into
 
 Deliberately NOT Prophet: the Overview tab retrains nothing and must stay
 responsive, so projections here are a fast seasonal run-rate model in pandas.
-The plays are rules over the group's data, not an ML model — every number on a
+The plays are rules over the group's data, not an ML model: every number on a
 card is traceable to a query result and one of the benchmark constants below.
 """
 
@@ -100,7 +100,7 @@ def category_accent(category: str) -> str:
 # Fast seasonal projection
 # ─────────────────────────────────────────────────────────────────────────────
 def _monthly_units(session, filters: dict, by_store: bool = False) -> pd.DataFrame:
-    """Booked units per calendar month (optionally per store) over ALL history —
+    """Booked units per calendar month (optionally per store) over ALL history,
     the sidebar date window is ignored so the seasonal shape is stable."""
     tf = {k: v for k, v in (filters or {}).items()
           if k not in ("start_date", "end_date")}
@@ -252,7 +252,7 @@ def _play_allocation(snap: pd.DataFrame, bm: Bench) -> list[Play]:
 
 
 def _play_targets(session, filters: dict, scorecard: pd.DataFrame, bm: Bench) -> list[Play]:
-    """Flag a store only when BOTH signals agree — its trailing-12-month
+    """Flag a store only when BOTH signals agree, its trailing-12-month
     attainment is already behind AND its last-90-day run-rate says it stays
     behind. One noisy quarter on a low-volume store doesn't trigger a play."""
     if scorecard.empty:
@@ -284,7 +284,7 @@ def _play_targets(session, filters: dict, scorecard: pd.DataFrame, bm: Bench) ->
                 f"Over the last 12 months it reached {r['attainment_pct']:.0f}% of its "
                 f"{r['target']:,.0f}-car plan, and its recent pace (last 90 days) points to "
                 f"about {r['pace_units']:,.0f} cars for the year. Getting back on plan means "
-                f"roughly {gap / 12:,.0f} more sales a month — for example through more "
+                f"roughly {gap / 12:,.0f} more sales a month, for example through more "
                 f"advertising, a change of sales manager, or sending it more stock."
             ),
             impact_amt=gap * bm.gross_per_unit,
@@ -304,7 +304,7 @@ def _play_targets(session, filters: dict, scorecard: pd.DataFrame, bm: Bench) ->
                 f"It has hit {r['attainment_pct']:.0f}% of plan over the last 12 months, and "
                 f"its recent pace points to {r['pace_units']:,.0f} cars against a "
                 f"{r['target']:,.0f} plan. Send it more stock now, or raise its target for "
-                f"next year — it is currently set too low."
+                f"next year: it is currently set too low."
             ),
             impact_amt=surplus * bm.gross_per_unit * 0.5,
             horizon="this plan year",
@@ -360,7 +360,7 @@ def _play_margin(session, filters: dict, scorecard: pd.DataFrame) -> list[Play]:
             detail=(
                 f"Allowing for the mix of vehicles it sells, {nm} gives away about "
                 f"{fmt_money(excess, compact=False)} more per car than the group average once discounts, "
-                f"trade-in over-payments and trade-in bonuses are added up — roughly "
+                f"trade-in over-payments and trade-in bonuses are added up, roughly "
                 f"{fmt_money(annual, compact=False)} a year. This is about tighter deal approval and clear "
                 f"pricing limits, not about selling more cars."
             ),
@@ -443,7 +443,7 @@ def _play_fni(session, filters: dict, scorecard: pd.DataFrame, bm: Bench) -> lis
         plays.append(Play(
             category="F&I",
             title=(f"{name.get(r['dealer_id'], r['dealer_id'])} arranges fewer finance and "
-                   f"lease deals than other stores — by {gap:.0f} points"),
+                   f"lease deals than other stores: by {gap:.0f} points"),
             detail=(
                 f"{name.get(r['dealer_id'], r['dealer_id'])} arranges finance or leasing on "
                 f"{r['pen']:.0f}% of its sales, against {median:.0f}% across the group. "
@@ -460,7 +460,7 @@ def _play_fni(session, filters: dict, scorecard: pd.DataFrame, bm: Bench) -> lis
 
 
 def _play_velocity(scorecard: pd.DataFrame, bm: Bench) -> list[Play]:
-    """A store whose deals take materially longer to close than the group —
+    """A store whose deals take materially longer to close than the group,
     pipeline / desk friction that costs ups and carrying days."""
     if scorecard.empty or "avg_days_to_close" not in scorecard.columns:
         return []
@@ -482,7 +482,7 @@ def _play_velocity(scorecard: pd.DataFrame, bm: Bench) -> list[Play]:
         detail=(
             f"On average a customer here takes {worst['avg_days_to_close']:.0f} days from "
             f"first contact to buying, against {med:.0f} days across the group. That delay is "
-            f"worth roughly {lost:,.0f} lost sales a year as buyers go elsewhere — a "
+            f"worth roughly {lost:,.0f} lost sales a year as buyers go elsewhere, a "
             f"follow-up and sales-process fix."
         ),
         impact_amt=lost * bm.gross_per_unit * RECOVERABLE_SHARE,
@@ -495,7 +495,7 @@ def _play_velocity(scorecard: pd.DataFrame, bm: Bench) -> list[Play]:
 
 def _play_category_momentum(session, filters: dict, snap: pd.DataFrame, bm: Bench) -> list[Play]:
     """A segment the group's demand is projected to fall in while it is still
-    carrying a full lot of it — cut orders or move the metal with incentive."""
+    carrying a full lot of it: cut orders or move the metal with incentive."""
     tf = {k: v for k, v in (filters or {}).items()
           if k not in ("start_date", "end_date")}
     q = session.query(
@@ -527,7 +527,7 @@ def _play_category_momentum(session, filters: dict, snap: pd.DataFrame, bm: Benc
         if change < -8 and dos > 55:
             plays.append(Play(
                 category="Demand",
-                title=f"{cat} demand looks set to fall about {abs(change):.0f}% — and stock is high",
+                title=f"{cat} demand looks set to fall about {abs(change):.0f}%, and stock is high",
                 detail=(
                     f"The group's {cat.lower()} sales are trending about {abs(change):.0f}% "
                     f"below the last 12 months, while the lot is holding around {dos:.0f} "
@@ -571,7 +571,7 @@ def generate_plays(session, filters: dict, limit: int = 5) -> list[Play]:
 
     plays.sort(key=lambda p: p.rank_score, reverse=True)
 
-    # One play per store — the single biggest thing to fix there — then the
+    # One play per store: the single biggest thing to fix there, then the
     # strongest of those across the network. With 24 rooftops this naturally
     # spreads across problem types without forcing it.
     best_per_store: dict[str, Play] = {}

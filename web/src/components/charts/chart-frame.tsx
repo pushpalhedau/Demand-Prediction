@@ -22,16 +22,18 @@ export function ChartFrame({
   headline,
   description,
   csv,
+  card,
   children,
 }: {
   headline: string;
   description?: ReactNode;
   csv?: CsvExport;
+  card?: boolean;
   children: (height: number) => ReactNode;
 }) {
   const { t } = usePresentation();
   return (
-    <section className="min-w-0 border-t pt-5">
+    <section className={card ? "bg-card min-w-0 rounded-2xl border p-5 shadow-xs" : "min-w-0 border-t pt-5"}>
       <div className="mb-4 flex items-start justify-between gap-4">
         <div className="space-y-1.5">
           <h2 className="font-heading max-w-3xl text-[17px] leading-snug font-semibold tracking-[-0.01em] text-balance">{headline}</h2>

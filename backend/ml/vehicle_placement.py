@@ -6,9 +6,9 @@ the network *does* have. A recommendation has to satisfy three constraints at
 once, and scoring only the first is what makes most "similar vehicles" widgets
 useless on a showroom floor:
 
-  1. Similarity      — is it actually the same car to this shopper?
-  2. Availability    — can they take delivery, and how soon?
-  3. Business value  — does placing it help the store?
+  1. Similarity: is it actually the same car to this shopper?
+  2. Availability: can they take delivery, and how soon?
+  3. Business value: does placing it help the store?
 
 The third is what turns a lookup into a recommendation: given two equally good
 substitutes, the one that has been sitting on the lot for 90 days is the one
@@ -130,7 +130,7 @@ def compute_similarity(target: pd.Series, candidates: pd.DataFrame,
     price_gap = (out["price"].astype(float) - target_price).abs()
     out["sim_price"] = np.exp(-price_gap / (target_price * 0.22))
 
-    # Seating is close to a hard requirement — a family that needs three rows
+    # Seating is close to a hard requirement, a family that needs three rows
     # cannot take a five-seater.
     seat_gap = (out["seating_capacity"].fillna(5) - float(target["seating_capacity"] or 5)).abs()
     out["sim_seats"] = np.clip(1.0 - seat_gap * 0.35, 0, 1)
@@ -198,7 +198,7 @@ def attach_availability(candidates: pd.DataFrame, snapshot: pd.DataFrame,
         vid = row["vehicle_id"]
         lines = in_stock[in_stock["vehicle_id"] == vid]
 
-        # Tier 1 — sitting on the requesting store's lot.
+        # Tier 1: sitting on the requesting store's lot.
         here = lines[lines["dealer_id"] == dealer_id] if dealer_id else lines.iloc[0:0]
         if not here.empty:
             best = here.sort_values("days_in_stock", ascending=False).iloc[0]
@@ -211,7 +211,7 @@ def attach_availability(candidates: pd.DataFrame, snapshot: pd.DataFrame,
             out.at[idx, "holding_cost_amt"] = float(best["estimated_holding_cost"])
             continue
 
-        # Tier 2 — at another store within driving range.
+        # Tier 2: at another store within driving range.
         others = lines[lines["dealer_id"] != dealer_id] if dealer_id else lines
         if not others.empty:
             cand = others.copy()
@@ -240,7 +240,7 @@ def attach_availability(candidates: pd.DataFrame, snapshot: pd.DataFrame,
                 out.at[idx, "holding_cost_amt"] = float(best["estimated_holding_cost"])
                 continue
 
-        # Tier 3 — already on a truck or a boat.
+        # Tier 3: already on a truck or a boat.
         transit = snapshot[(snapshot["vehicle_id"] == vid) & (snapshot["transit_stock"] > 0)]
         if dealer_id and not transit.empty:
             mine = transit[transit["dealer_id"] == dealer_id]
@@ -249,12 +249,12 @@ def attach_availability(candidates: pd.DataFrame, snapshot: pd.DataFrame,
             best = transit.iloc[0]
             eta = int(best.get("supplier_lead_time_days") or 30)
             out.at[idx, "availability"] = "in_transit"
-            out.at[idx, "availability_detail"] = f"In transit — ETA ~{eta} days"
+            out.at[idx, "availability_detail"] = f"In transit: ETA ~{eta} days"
             out.at[idx, "units_available"] = int(transit["transit_stock"].sum())
             out.at[idx, "source_dealer"] = best.get("dealer_name")
             continue
 
-        # Tier 4 — coming back off lease shortly. This tier only exists because
+        # Tier 4: coming back off lease shortly. This tier only exists because
         # the lease book is modelled; it is supply the network already owns.
         if lease_returns is not None and not lease_returns.empty:
             soon = lease_returns[lease_returns["vehicle_id"] == vid]
@@ -363,7 +363,7 @@ def _explain(target: pd.Series, row: pd.Series) -> str:
 
 
 def _tradeoffs(target: pd.Series, row: pd.Series) -> str:
-    """What the customer gives up — stated honestly, not buried."""
+    """What the customer gives up: stated honestly, not buried."""
     gaps = []
     delta = float(row["price"]) - float(target["price"])
     if abs(delta) > float(target["price"]) * 0.08:

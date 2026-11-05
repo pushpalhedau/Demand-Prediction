@@ -6,13 +6,13 @@ move into parts a dealer principal can act on differently:
 
   - **selling days**   the calendar handed you (or took away) trading days
   - **network**        rooftops opened / closed since last year (M&A, not ops)
-  - **price & mix**    (revenue only) higher transaction prices / a richer mix —
+  - **price & mix**    (revenue only) higher transaction prices / a richer mix,
                         not more metal sold
   - **comp volume**    same rooftops, same trading intensity, selling more or
-                        fewer units — the part the group actually *ran*
+                        fewer units: the part the group actually *ran*
 
 "Controllable YoY" is that last part expressed as a rate. It is deliberately a
-same-store, selling-day-adjusted number — the retail "comp" metric — because
+same-store, selling-day-adjusted number, the retail "comp" metric: because
 without an external market-sales feed that is the strongest honest claim about
 what the group earned versus what it was handed.
 
@@ -23,7 +23,7 @@ trend" + "the residual that is specific to it".
 
 Everything here is computed from query results and a handful of **statistical**
 constants (a z-threshold, a minimum history length). There are no hard-coded
-figures about the data, the dates, or the dealer group — change the database and
+figures about the data, the dates, or the dealer group, change the database and
 every number and sentence recomputes.
 """
 
@@ -133,7 +133,7 @@ def _bridge_core(session, filters: dict) -> dict | None:
     d1 = _selling_days(session, filters, cs, ce)
     day_ratio = (d1 / d0 - 1.0) if d0 else 0.0
     # If the prior window predates the data (or a scope only starts mid-history),
-    # the two periods aren't a fair YoY — the caller should caveat, not headline.
+    # the two periods aren't a fair YoY: the caller should caveat, not headline.
     comparable = bool(d0 > 0 and d1 > 0 and d0 >= 0.85 * d1)
 
     def agg(df, col, stores=None):
@@ -264,7 +264,7 @@ def summary(session, filters: dict, measure: str) -> dict | None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Per-entity split — shift-share against the group
+# Per-entity split: shift-share against the group
 # ─────────────────────────────────────────────────────────────────────────────
 def driver_split(session, filters: dict, dimension: str, measure: str) -> pd.DataFrame | None:
     """Each entity's YoY change split by shift-share against the group:
@@ -337,7 +337,7 @@ def driver_split(session, filters: dict, dimension: str, measure: str) -> pd.Dat
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Feature 5 — significance: is this move outside the entity's own normal swing?
+# Feature 5: significance: is this move outside the entity's own normal swing?
 # ─────────────────────────────────────────────────────────────────────────────
 def _monthly_entity_units(session, filters: dict, dimension: str) -> pd.DataFrame:
     dim_sql = {
@@ -364,7 +364,7 @@ def _significance(session, filters: dict, dimension: str, split: pd.DataFrame) -
     """For each entity, z-score its observed YoY unit move against the
     distribution of its *own* rolling-12-month YoY moves across all history.
     Falls back to a relative-outlier test when history is too short."""
-    # Significance is judged on a real unit swing, not the active measure — a
+    # Significance is judged on a real unit swing, not the active measure, a
     # revenue wobble from price alone shouldn't flag a store as "moving".
     hist = _monthly_entity_units(session, filters, dimension)
 
@@ -407,7 +407,7 @@ def _significance(session, filters: dict, dimension: str, split: pd.DataFrame) -
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Narration — one dynamic sentence per notable mover
+# Narration: one dynamic sentence per notable mover
 # ─────────────────────────────────────────────────────────────────────────────
 def movement_sentences(split: pd.DataFrame, dimension: str, measure: str,
                        fmt, limit: int = 3) -> list[str]:
@@ -420,7 +420,7 @@ def movement_sentences(split: pd.DataFrame, dimension: str, measure: str,
     out = []
     for _, r in sig.head(limit).iterrows():
         if r["kind"] == "new":
-            out.append(f"**{r['name']}** is new to the group this year — "
+            out.append(f"**{r['name']}** is new to the group this year: "
                        f"{fmt(abs(r['cur']))} {unit}.")
             continue
         if r["kind"] == "gone":
@@ -432,7 +432,7 @@ def movement_sentences(split: pd.DataFrame, dimension: str, measure: str,
         s = f"**{r['name']}** is {fmt(abs(r['total']))} {unit} {direction} last year"
 
         if abs(spec) < max(1.0, 0.20 * abs(struct)):
-            out.append(s + f" — moving with the group ({_signed(struct, fmt)}), nothing unusual.")
+            out.append(s + f", moving with the group ({_signed(struct, fmt)}), nothing unusual.")
             continue
 
         pace = "should have been about " + _signed(struct, fmt)
@@ -445,13 +445,13 @@ def movement_sentences(split: pd.DataFrame, dimension: str, measure: str,
             if np.isfinite(sib):
                 same_way = (sib < 0) == (spec < 0) and abs(sib) >= 1.5
                 if same_way:
-                    s += (f" — but the group's other {marque} rooftops moved the same way "
+                    s += (f", but the group's other {marque} rooftops moved the same way "
                           f"({sib:+.0f}% vs the group), so treat it as the franchise, not the store")
                 else:
-                    s += (f" — and the group's other {marque} rooftops did not ({sib:+.0f}% vs the group), "
+                    s += (f", and the group's other {marque} rooftops did not ({sib:+.0f}% vs the group), "
                           f"so this is the rooftop")
             else:
-                s += (f" — the group runs no other {marque} rooftop, so the franchise cycle and the "
+                s += (f", the group runs no other {marque} rooftop, so the franchise cycle and the "
                       f"store can't be separated from this data alone")
         out.append(s + ".")
     return out

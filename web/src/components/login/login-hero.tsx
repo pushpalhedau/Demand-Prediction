@@ -126,7 +126,7 @@ export function LoginHero() {
         <div aria-hidden className="absolute -inset-x-10 -inset-y-6 rounded-full bg-sky-400/20 blur-2xl" />
         <Image
           src="/logo.png"
-          alt="PredictaX — AI demand forecasting"
+          alt="PredictaX: AI demand forecasting"
           width={230}
           height={58}
           priority
