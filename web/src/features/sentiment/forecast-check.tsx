@@ -85,7 +85,7 @@ export function ForecastCheckPanel() {
               {run.data.forecast_starts && <ReferenceLine x={run.data.forecast_starts} stroke="var(--muted-foreground)" strokeDasharray="4 4" />}
               <Line dataKey="actual" stroke="var(--color-actual)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
               <Line dataKey="standard" stroke="var(--color-standard)" strokeWidth={2.5} dot={false} />
-              <Line dataKey="news_aware" stroke="var(--color-news_aware)" strokeWidth={2.5} strokeDasharray="2 4" dot={false} connectNulls />
+              <Line dataKey="news_aware" stroke="var(--color-news_aware)" strokeWidth={2.5} strokeDasharray="2 4" dot={false} connectNulls isAnimationActive={false} />
             </LineChart>
           </ChartContainer>
         )}

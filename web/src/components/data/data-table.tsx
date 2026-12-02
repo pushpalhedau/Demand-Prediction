@@ -2,6 +2,8 @@
 
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { usePresentation } from "@/lib/session";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
@@ -21,13 +23,21 @@ export function DataTable<T>({
   rows,
   rowKey,
   initialSort,
+  pageSize,
+  total,
 }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T, index: number) => string;
   initialSort?: { key: string; dir: "asc" | "desc" };
+  /** Show this many rows at a time with Previous / Next. Sorting applies to every row, then the page is cut. */
+  pageSize?: number;
+  /** How many rows exist in all when `rows` holds only the first part of them. */
+  total?: number;
 }) {
+  const { t } = usePresentation();
   const [sort, setSort] = useState(initialSort ?? null);
+  const [page, setPage] = useState(0);
 
   const sorted = useMemo(() => {
     const column = columns.find((c) => c.key === sort?.key);
@@ -43,6 +53,10 @@ export function DataTable<T>({
       return (x < y ? -1 : 1) * dir;
     });
   }, [rows, columns, sort]);
+
+  const pages = pageSize ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
+  const current = Math.min(page, pages - 1);
+  const visible = pageSize ? sorted.slice(current * pageSize, (current + 1) * pageSize) : sorted;
 
   return (
     <div className="rounded-lg border">
@@ -62,7 +76,10 @@ export function DataTable<T>({
                     <button
                       type="button"
                       className={cn("hover:text-foreground inline-flex items-center gap-1", c.align === "right" && "flex-row-reverse")}
-                      onClick={() => setSort(active && sort.dir === "desc" ? { key: c.key, dir: "asc" } : { key: c.key, dir: "desc" })}
+                      onClick={() => {
+                        setSort(active && sort.dir === "desc" ? { key: c.key, dir: "asc" } : { key: c.key, dir: "desc" });
+                        setPage(0);
+                      }}
                     >
                       {c.header}
                       <Icon className={cn("size-3.5", active ? "text-foreground" : "text-muted-foreground/60")} aria-hidden />
@@ -76,7 +93,7 @@ export function DataTable<T>({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {sorted.map((row, i) => (
+          {visible.map((row, i) => (
             <TableRow key={rowKey(row, i)}>
               {columns.map((c) => (
                 <TableCell key={c.key} className={cn("py-2.5 text-sm", c.align === "right" && "tabular text-right", c.className)}>
@@ -87,6 +104,23 @@ export function DataTable<T>({
           ))}
         </TableBody>
       </Table>
+      {pageSize && pages > 1 && (
+        <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 border-t px-3 py-2 text-xs">
+          <span className="tabular">
+            {t("dt.range", { from: current * pageSize + 1, to: Math.min((current + 1) * pageSize, sorted.length), total: sorted.length })}
+            {total !== undefined && total > sorted.length && ` · ${t("dt.capped", { shown: sorted.length, total })}`}
+          </span>
+          <div className="flex items-center gap-2">
+            <span className="tabular">{t("dt.page", { page: current + 1, pages })}</span>
+            <Button type="button" variant="outline" size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>
+              {t("dt.prev")}
+            </Button>
+            <Button type="button" variant="outline" size="sm" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
+              {t("dt.next")}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

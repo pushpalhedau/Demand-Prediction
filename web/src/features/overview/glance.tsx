@@ -5,7 +5,8 @@ import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceDot, X
 import { ChartFrame } from "@/components/charts/chart-frame";
 import { bridge, joinSeries } from "@/components/charts/series";
 import { valueTip } from "@/components/charts/tooltip";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
+import Link from "next/link";
 import { PanelSkeleton } from "@/components/data/chart-card";
 import { Section } from "@/components/data/section";
 import { ErrorState } from "@/components/data/states";
@@ -54,7 +55,7 @@ export function Glance({ nav }: { nav: ReactNode }) {
         <Mix title={t("ov.mix.category")} rows={data.by_category.map((c) => ({ name: c.vehicle_category, value: c.sales }))} cols="sm:grid-cols-4" />
         <Mix title={t("ov.mix.fuel")} rows={data.by_fuel.map((f) => ({ name: f.fuel_type, value: f.sales }))} cols="sm:grid-cols-2" />
       </div>
-      <Stores data={data} />
+      <StoresPointer />
     </div>
   );
 }
@@ -80,10 +81,11 @@ function Hero({ data }: { data: GlanceData }) {
   const pts = (d: number | null): Chip => (d === null ? null : { text: `${fmt.pct(d, 1, true).replace(/\s?%$/, "")} ${t("ov.pts")}`, tone: d >= 0 ? "positive" : "negative" });
   const rel = (d: number | null): Chip => (d === null ? null : { text: fmt.pct(d, 1, true), tone: d >= 0 ? "positive" : "negative" });
   const prior = k.total_revenue_delta === null ? null : k.total_revenue / (1 + k.total_revenue_delta / 100);
-  const vs = t("ov.vs_last_year");
+  const ttm = k.window?.basis === "last_12_months";     // a multi-year window is shown as its last 12 months against the 12 before
+  const vs = t(ttm ? "ov.vs_prior_12m" : "ov.vs_last_year");
 
   const rows: { label: string; sub?: string; value: string; delta: Chip; bullet?: { value: number; target: number } }[] = [
-    { label: t("ov.kpi.units"), sub: vs, value: fmt.num(k.total_sales), delta: rel(k.total_sales_delta) },
+    { label: t(ttm ? "ov.kpi.units_12m" : "ov.kpi.units"), sub: vs, value: fmt.num(k.total_sales), delta: rel(k.total_sales_delta) },
     k.target_attainment_pct === null
       ? { label: t("ov.kpi.attainment"), sub: t("ov.kpi.no_targets"), value: t("val.na"), delta: null }
       : {
@@ -99,7 +101,7 @@ function Hero({ data }: { data: GlanceData }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[5fr_8fr]">
       <div className="flex flex-col justify-between gap-6 rounded-2xl bg-[oklch(0.78_0.12_240)] p-6 text-white shadow-xs">
-        <p className="text-sm font-medium">{t("ov.kpi.revenue")}</p>
+        <p className="text-sm font-medium">{t(ttm ? "ov.kpi.revenue_12m" : "ov.kpi.revenue")}</p>
         <div className="space-y-3">
           <p className="font-heading tabular text-4xl leading-none font-semibold tracking-[-0.02em]">{fmt.money(k.total_revenue)}</p>
           <p className="flex flex-wrap items-center gap-2 text-xs">
@@ -232,7 +234,7 @@ function Trend({ data }: { data: GlanceData }) {
             <Bar yAxisId="units" dataKey="units" fill="var(--color-units)" fillOpacity={0.16} radius={[1.5, 1.5, 0, 0]} />
             <Bar yAxisId="units" dataKey="unitsProj" fill="var(--color-unitsProj)" fillOpacity={0.07} radius={[1.5, 1.5, 0, 0]} />
             <Line yAxisId="rev" dataKey="revenue" type="monotone" stroke="var(--color-revenue)" strokeWidth={2.25} dot={false} activeDot={{ r: 4 }} connectNulls />
-            <Line yAxisId="rev" dataKey="revenueProj" type="monotone" stroke="var(--brand-to)" strokeWidth={2.25} strokeDasharray="4 4" strokeLinecap="round" dot={false} activeDot={{ r: 4 }} connectNulls />
+            <Line yAxisId="rev" dataKey="revenueProj" type="monotone" stroke="var(--brand-to)" strokeWidth={2.25} strokeDasharray="4 4" strokeLinecap="round" dot={false} activeDot={{ r: 4 }} connectNulls isAnimationActive={false} />
             <ReferenceDot
               yAxisId="rev"
               x={model.peak.x}
@@ -290,56 +292,16 @@ function Mix({ title, rows, cols }: { title: string; rows: { name: string; value
   );
 }
 
-/** Top stores as lollipop rows: a line to a dot, with one continuous dashed vertical at the group average. */
-function Stores({ data }: { data: GlanceData }) {
+/** The per-store ranking lives in Store Performance; the Overview only points to it. */
+function StoresPointer() {
   const { t } = usePresentation();
-  const fmt = useFormat();
-  const rows = [...data.stores].sort((a, b) => b.units - a.units);
-  const avg = data.store_average_units;
-  const max = Math.max(1, ...rows.map((r) => r.units), avg ?? 0) * 1.02;
-  const at = (v: number) => `${(v / max) * 100}%`;
-  const cols = "grid-cols-[minmax(0,7rem)_minmax(0,1fr)_9rem] sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_11rem]";
   return (
-    <Section card title={t("ov.store.title")} description={t("ov.store.caption")}>
-      <div className="relative">
-        {avg !== null && (
-          <div className={cn("pointer-events-none absolute inset-0 grid gap-x-4", cols)} aria-hidden>
-            <div />
-            <div className="relative">
-              <div className="border-foreground/40 absolute inset-y-0 border-l border-dashed" style={{ left: at(avg) }} />
-            </div>
-            <div />
-          </div>
-        )}
-        <ol>
-          {rows.map((s, i) => (
-            <li key={`${s.dealer_name}-${s.city}`} className={cn("grid items-stretch gap-x-4", cols)}>
-              <div className="min-w-0 py-3">
-                <p className="truncate text-sm font-semibold">{s.dealer_name}</p>
-                <p className="text-muted-foreground truncate text-xs">{s.city}</p>
-              </div>
-              <div className="relative">
-                <div className="bg-border/60 absolute inset-x-0 top-1/2 h-px -translate-y-1/2" />
-                <div className="absolute top-1/2 left-0 h-px -translate-y-1/2" style={{ width: at(s.units), background: "linear-gradient(90deg, var(--brand-from), var(--brand-to))" }} />
-                <span
-                  className={cn("absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full", i === 0 ? "bg-[var(--brand-to)]" : "bg-[var(--brand-from)]")}
-                  style={{ left: at(s.units) }}
-                />
-              </div>
-              <div className="tabular flex items-center justify-end gap-3 text-right">
-                <span className="text-sm font-semibold">{t("val.units", { v: fmt.num(s.units) })}</span>
-                <span className="text-muted-foreground hidden w-16 text-xs sm:inline">{fmt.money(s.revenue)}</span>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
-      {avg !== null && (
-        <p className="text-muted-foreground mt-3 flex items-center gap-2 text-xs">
-          <span className="border-foreground/40 h-3 border-l border-dashed" aria-hidden />
-          {t("ov.store.group_avg", { v: fmt.num(avg) })}
-        </p>
-      )}
-    </Section>
+    <div className="bg-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-6 py-4 shadow-xs">
+      <p className="text-muted-foreground text-sm">{t("ov.store.more", { tab: t("tab.regional") })}</p>
+      <Link href="/regional" className="hover:bg-accent inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors">
+        {t("ov.rec.open", { tab: t("tab.regional") })}
+        <ArrowRight className="size-3.5" aria-hidden />
+      </Link>
+    </div>
   );
 }

@@ -4,7 +4,7 @@ import csv
 import io
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Path, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -68,7 +68,7 @@ def queue_csv(
     reason: Annotated[list[str] | None, Query(max_length=8)] = None,
 ):
     """The whole filtered queue as a CSV download."""
-    rows = customers.queue_page(filters, store=store, reasons=reason, offset=0, limit=None)["rows"]
+    rows = customers.queue_page(filters, store=store, reasons=reason, offset=0, limit=None)["rows"].drop(columns=["customer_id"])
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(list(rows.columns))
@@ -90,3 +90,18 @@ def score_lead(body: LeadRequest, caller: CurrentCustomer):
     lead = body.model_dump(exclude={"relationship"})
     lead["loyalty_score"] = customers.RELATIONSHIP_LOYALTY[body.relationship]
     return to_jsonable(customers.score_lead(lead))
+
+
+@router.get("/search")
+def search(caller: CurrentCustomer, filters: Filters, q: Annotated[str, Query(min_length=2, max_length=80)]):
+    """Customers whose name contains the text, for the "find a customer" box."""
+    return to_jsonable({"hits": customers.search_customers(filters, q)})
+
+
+@router.get("/{customer_id}")
+def customer(caller: CurrentCustomer, filters: Filters, customer_id: Annotated[str, Path(max_length=120)]):
+    """One customer's page: relationship, deals, the lease ahead, why they are on the contact list, and their place in it."""
+    detail = customers.customer_detail(filters, customer_id)
+    if detail["status"] == "not_found":
+        raise HTTPException(status_code=404, detail="No such customer.")
+    return to_jsonable(detail)

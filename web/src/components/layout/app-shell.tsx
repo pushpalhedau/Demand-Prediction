@@ -1,24 +1,21 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { FilterToolbar } from "@/components/filters/filter-toolbar";
 import { ErrorState } from "@/components/data/states";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { ApiError } from "@/lib/api";
-import { navForPath } from "@/lib/nav";
 import { useMe, usePresentation } from "@/lib/session";
 import { AppSidebar } from "./app-sidebar";
+import { Crumbs } from "./crumbs";
 import { ModeToggle } from "./mode-toggle";
 
 /** Authenticated frame: navigation, page context, global filters. Redirects to sign-in when there is no session. */
 export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
   const { t } = usePresentation();
   const { data: me, error, isPending } = useMe();
 
@@ -51,7 +48,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const current = navForPath(pathname);
   return (
     <SidebarProvider>
       <AppSidebar me={me} />
@@ -60,19 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span aria-hidden className="brand-gradient absolute inset-x-0 top-0 h-0.5" />
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mx-1 h-4" />
-          <Breadcrumb>
-            <BreadcrumbList>
-              <BreadcrumbItem>
-                <BreadcrumbLink asChild>
-                  <Link href="/">{t("app.home")}</Link>
-                </BreadcrumbLink>
-              </BreadcrumbItem>
-              <BreadcrumbSeparator />
-              <BreadcrumbItem>
-                <BreadcrumbPage>{current ? t(current.key) : ""}</BreadcrumbPage>
-              </BreadcrumbItem>
-            </BreadcrumbList>
-          </Breadcrumb>
+          <Crumbs />
           <div className="ml-auto">
             <ModeToggle />
           </div>

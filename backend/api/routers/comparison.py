@@ -20,16 +20,21 @@ def tracking(caller: CurrentCustomer, filters: Filters, measure: Measure = "unit
     return to_jsonable(comparison.tracking(filters, measure))
 
 
+@router.get("/revenue-story")
+def revenue_story(caller: CurrentCustomer, filters: Filters):
+    """Why revenue moved against the year before: more or fewer cars, price and mix, selling days, stores opened or closed."""
+    return to_jsonable(comparison.revenue_story(filters))
+
+
 @router.get("/drivers")
 def drivers(
     caller: CurrentCustomer,
     filters: Filters,
     measure: Measure = "units",
     dimension: Dimension = "store",
-    only_significant: bool = False,
 ):
     """What moved the year-over-year change, split into the group-wide part and each entity's own part."""
     # The franchise split is meaningless once the view is already narrowed to one franchise.
     if filters.get("brand"):
         dimension = "store"
-    return to_jsonable(comparison.drivers(filters, dimension, measure, only_significant))
+    return to_jsonable(comparison.drivers(filters, dimension, measure))

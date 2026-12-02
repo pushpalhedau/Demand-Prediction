@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useFilters, type Filters } from "@/lib/filters";
 import { formatDate } from "@/lib/format";
 import { useMe, usePresentation } from "@/lib/session";
+import { useStoreDetail } from "@/lib/stores";
 
 /**
  * Every dashboard opens the same way: what this is, the one-sentence answer, and where the numbers come from
@@ -13,7 +14,9 @@ import { useMe, usePresentation } from "@/lib/session";
 export function PageHeading({ eyebrow, headline, meta = [], actions }: { eyebrow: string; headline: string; meta?: string[]; actions?: ReactNode }) {
   const { t, lang } = usePresentation();
   const { data: me } = useMe();
-  const { filters, update } = useFilters();
+  const { filters, update, storeFromPath } = useFilters();
+  // A store picked with ?store= shows as a removable chip (named once known); on a store's own page the heading already says which.
+  const store = useStoreDetail(storeFromPath ? "" : filters.store);
 
   const chips: { label: string; clear: Partial<Filters> }[] = [];
   const add = (label: string, clear: Partial<Filters>) => chips.push({ label, clear });
@@ -23,6 +26,7 @@ export function PageHeading({ eyebrow, headline, meta = [], actions }: { eyebrow
   if (filters.brand) add(filters.brand, { brand: "" });
   if (filters.category) add(filters.category, { category: "" });
   if (filters.fuel) add(filters.fuel, { fuel: "" });
+  if (filters.store && !storeFromPath) add(store.data?.store.dealer_name ?? filters.store, { store: "" });
 
   const asOf = me?.data_range.to ? t("ov.meta.asof", { date: formatDate(me.data_range.to, lang) }) : null;
   const facts = [asOf, me?.organisation.currency, ...meta].filter(Boolean) as string[];

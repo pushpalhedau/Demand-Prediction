@@ -46,3 +46,5 @@ DEPLOYMENT-EC2-MICRO.md
 .deploy-dist/
 models-cloud/
 data/uploads-cloud/
+/data/uploads-local/
+/models-local/

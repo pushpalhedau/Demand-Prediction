@@ -15,9 +15,12 @@ export interface Filters {
   brand: string;
   category: string;
   fuel: string;
+  /** One rooftop (its dealer id). On a store's own page (/regional/<id>) it comes from the address, anywhere else from ?store=. */
+  store: string;
 }
 
-const KEYS: (keyof Filters)[] = ["from", "to", "region", "city", "brand", "category", "fuel"];
+const KEYS: (keyof Filters)[] = ["from", "to", "region", "city", "brand", "category", "fuel", "store"];
+const STORE_PAGE = /^\/regional\/([^/]+)\/?$/;
 
 /** Query-string names the API expects. */
 const API_NAMES: Record<keyof Filters, string> = {
@@ -28,6 +31,7 @@ const API_NAMES: Record<keyof Filters, string> = {
   brand: "brand",
   category: "vehicle_category",
   fuel: "fuel_type",
+  store: "store",
 };
 
 export function useFilters() {
@@ -35,11 +39,22 @@ export function useFilters() {
   const router = useRouter();
   const pathname = usePathname();
 
+  const storeFromPath = useMemo(() => {
+    const id = STORE_PAGE.exec(pathname)?.[1];
+    if (!id) return "";
+    try {
+      return decodeURIComponent(id);
+    } catch {
+      return id;
+    }
+  }, [pathname]);
+
   const filters = useMemo(() => {
     const value = {} as Filters;
     for (const key of KEYS) value[key] = search.get(key) ?? "";
+    if (storeFromPath) value.store = storeFromPath;
     return value;
-  }, [search]);
+  }, [search, storeFromPath]);
 
   const apiParams = useMemo(() => {
     const params: Record<string, string> = {};
@@ -63,7 +78,8 @@ export function useFilters() {
   );
 
   const reset = useCallback(() => router.replace(pathname, { scroll: false }), [router, pathname]);
-  const active = KEYS.some((k) => filters[k]);
+  // a store taken from the page address is where the user is, not a filter they chose, so it does not count as one
+  const active = KEYS.some((k) => filters[k] && !(k === "store" && storeFromPath));
 
-  return { filters, apiParams, update, reset, active };
+  return { filters, apiParams, update, reset, active, storeFromPath: Boolean(storeFromPath) };
 }

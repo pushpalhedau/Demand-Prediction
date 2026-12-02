@@ -186,6 +186,8 @@ def get_lease_return_pipeline(session: Session, filters: dict = None,
             query = query.filter(Sale.vehicle_category == filters["vehicle_category"])
         if filters.get("fuel_type"):
             query = query.filter(Sale.fuel_type == filters["fuel_type"])
+        if filters.get("store"):
+            query = query.filter(Sale.dealer_id == filters["store"])
 
     df = pd.read_sql(query.statement, session.bind)
     if df.empty:
@@ -250,6 +252,8 @@ def get_lease_maturity_recapture(session: Session, filters: dict = None,
             query = query.filter(Sale.brand == filters["brand"])
         if filters.get("vehicle_category"):
             query = query.filter(Sale.vehicle_category == filters["vehicle_category"])
+        if filters.get("store"):
+            query = query.filter(Sale.dealer_id == filters["store"])
     return pd.read_sql(query.statement, session.bind)
 
 

@@ -34,7 +34,7 @@ export default function LoginPage() {
       });
       // The account (not the form) decides: operators go to the admin console, everyone else to their dashboard.
       await queryClient.invalidateQueries({ queryKey: [result.kind === "operator" ? "admin-me" : "me"] });
-      router.replace(result.kind === "operator" ? "/admin" : "/");
+      router.replace(result.kind === "operator" ? "/admin" : "/plan");
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not reach the server. Please try again.");
       setBusy(false);

@@ -6,6 +6,7 @@ from backend.db.models import Customer, Dealer, ExternalFactor, Inventory, Sale
 
 # Which tab needs which data. A tab a tenant cannot populate is hidden rather than shown broken.
 TAB_REQUIRES = {
+    "tab.plan": ("sales",),
     "tab.overview": ("sales",),
     "tab.forecasting": ("sales",),
     "tab.comparison": ("sales", "dealers"),

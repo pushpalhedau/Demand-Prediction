@@ -116,3 +116,90 @@ def segment_panel(df: pd.DataFrame) -> list[dict]:
             "months_since_deal": float(buyers["months_since_last_deal"].median()) if len(buyers) else None,
         })
     return rows
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# One customer: what outreach needs to know, and nothing else
+# ─────────────────────────────────────────────────────────────────────────────
+def queue_summary(queue: pd.DataFrame) -> list[dict]:
+    """One row per reason in the outreach queue, most actionable first: how many customers, the identified gross, the play."""
+    if queue is None or queue.empty:
+        return []
+    out = []
+    for reason in REASON_PRIORITY:
+        g = queue[queue["reason"] == reason]
+        if g.empty:
+            continue
+        days = g["when_days"].dropna()
+        out.append({"reason": reason, "play": REASON_PLAY[reason], "customers": int(len(g)),
+                    "opportunity_amt": float(g["opportunity_amt"].sum()),
+                    "soonest_days": int(days.min()) if len(days) else None})
+    return out
+
+
+def neighbours(queue: pd.DataFrame, customer_id: str) -> dict | None:
+    """Where a customer sits in the contact list (its own order) and who is before and after them; None when not listed."""
+    if queue is None or queue.empty:
+        return None
+    ids = queue["customer_id"].tolist()
+    if customer_id not in ids:
+        return None
+    i = ids.index(customer_id)
+    return {"index": i + 1, "total": len(ids), "prev_id": ids[i - 1] if i > 0 else None,
+            "next_id": ids[i + 1] if i < len(ids) - 1 else None}
+
+
+def _clean(v):
+    """A plain Python value for JSON: NaN and NaT become None, timestamps become ISO dates."""
+    if v is None or (not isinstance(v, (str, bool)) and pd.isna(v)):
+        return None
+    if isinstance(v, pd.Timestamp):
+        return v.date().isoformat()
+    if hasattr(v, "item"):
+        return v.item()
+    return v
+
+
+def profile(row: pd.Series, deals: pd.DataFrame, queue_row: pd.Series | None, store_ids: dict[str, str]) -> dict:
+    """
+    Everything the customer's page shows. Deliberately narrow: identity as a name and place, the relationship with the group
+    (deals, value, cycle, risk, lease) and why they are on the contact list. Age, gender, nationality, occupation, income and credit
+    score never leave the server here (the lead model keeps nationality out of scoring on purpose; none of them help a phone call).
+    """
+    today = pd.Timestamp(date.today())
+    maturity = pd.to_datetime(row.get("next_lease_maturity"), errors="coerce")
+    lease = None
+    if pd.notna(maturity):
+        lease = {"maturity_date": maturity.date().isoformat(), "days": int((maturity - today).days),
+                 "vehicle": _clean(row.get("lease_vehicle")), "store": _clean(row.get("lease_store")),
+                 "store_id": store_ids.get(str(row.get("lease_store")))}
+    why = None
+    if queue_row is not None:
+        store = _clean(queue_row.get("store"))
+        why = {"reason": queue_row["reason"], "play": queue_row["play"], "when_days": _clean(queue_row.get("when_days")),
+               "vehicle": _clean(queue_row.get("vehicle")), "opportunity_amt": float(queue_row["opportunity_amt"]),
+               "store": store, "store_id": store_ids.get(str(store)) if store else None}
+    history = []
+    if deals is not None and not deals.empty:
+        for d in deals.itertuples(index=False):
+            history.append({
+                "date": _clean(d.sale_date), "vehicle": f"{d.brand} {d.model}".strip(), "category": _clean(d.vehicle_category),
+                "financing": _clean(d.financing_type), "lease_maturity": _clean(d.lease_maturity_date),
+                "revenue": _clean(d.revenue), "units": _clean(d.units), "store": _clean(d.store), "store_id": _clean(d.store_id),
+            })
+    return {
+        "customer": {
+            "customer_id": str(row["customer_id"]), "name": _clean(row.get("name")), "customer_type": _clean(row.get("customer_type")),
+            "city": _clean(row.get("city")), "region": _clean(row.get("region")), "segment": _clean(row.get("customer_segment")),
+            "email_opt_in": _clean(row.get("email_opt_in")), "preferred_fuel": _clean(row.get("preferred_fuel_type")),
+            "preferred_category": _clean(row.get("preferred_vehicle_category")),
+        },
+        "relationship": {
+            "lifetime_revenue": float(row.get("lifetime_revenue") or 0.0), "deals": int(row.get("n_deals") or 0),
+            "first_deal": _clean(row.get("first_deal")), "last_deal": _clean(row.get("last_deal")),
+            "months_since_last_deal": _clean(row.get("months_since_last_deal")), "cadence_months": _clean(row.get("cadence_months")),
+            "churn_risk": _clean(row.get("churn_risk_score")), "loyalty": _clean(row.get("loyalty_score")),
+            "marketing_response": _clean(row.get("marketing_response_score")),
+        },
+        "lease": lease, "why": why, "deals": history,
+    }

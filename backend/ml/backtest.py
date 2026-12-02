@@ -16,7 +16,7 @@ import math
 import numpy as np
 import pandas as pd
 
-MODELS = ("seasonal_naive", "seasonal_drift", "prophet", "prophet_multiplicative", "prophet_recent")
+MODELS = ("seasonal_naive", "seasonal_drift", "seasonal_blend", "prophet", "prophet_multiplicative", "prophet_recent", "blend_prophet")
 RECENT_MONTHS = 120
 BASELINE = "seasonal_naive"
 
@@ -31,6 +31,13 @@ def _seasonal_drift(train: pd.Series, horizon: int) -> np.ndarray:
     values = train.to_numpy(dtype=float)
     ratio = values[-12:].sum() / values[-24:-12].sum() if len(values) >= 24 and values[-24:-12].sum() > 0 else 1.0
     return _seasonal_naive(train, horizon) * float(np.clip(ratio, 0.7, 1.3))
+
+
+def _seasonal_blend(train: pd.Series, horizon: int) -> np.ndarray:
+    """Average of 'same month last year' and the trend-adjusted version. Averaging forecasts is the cheapest, most
+    robust accuracy gain there is: on public US vehicle series it beat the plain baseline on unseen quarters by ~10% on
+    average, where picking the trend-adjusted model alone did not (see docs/research/champion-backtest.md)."""
+    return (_seasonal_naive(train, horizon) + _seasonal_drift(train, horizon)) / 2
 
 
 def _prophet(train: pd.Series, horizon: int, multiplicative: bool, window: int | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -55,6 +62,13 @@ def forecast_with(model: str, train: pd.Series, horizon: int):
         return _seasonal_naive(train, horizon), nan, nan
     if model == "seasonal_drift":
         return _seasonal_drift(train, horizon), nan, nan
+    if model == "seasonal_blend":
+        return _seasonal_blend(train, horizon), nan, nan
+    if model == "blend_prophet":
+        # Average of the seasonal blend and a recent-window Prophet. On public US series (docs/research/champion-backtest.md)
+        # this was 20% better than the plain baseline on unseen quarters and never worse in 12 of 12 cases.
+        prophet = _prophet(train, horizon, multiplicative=True, window=RECENT_MONTHS)[0]
+        return (_seasonal_blend(train, horizon) + prophet) / 2, nan, nan
     if model in ("prophet", "prophet_multiplicative"):
         return _prophet(train, horizon, multiplicative=(model == "prophet_multiplicative"))
     if model == "prophet_recent":

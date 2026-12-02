@@ -2,13 +2,14 @@
 from backend.db.models.audit import AuditEvent
 from backend.db.models.business import Customer, Dealer, ExternalFactor, Inventory, Sale, Vehicle
 from backend.db.models.sentiment import DailySentimentSummary, NewsArticle, SentimentSignal
-from backend.db.models.tenant import ColumnMapping, IngestJob, Tenant
+from backend.db.models.tenant import ColumnMapping, ForecastLog, IngestJob, Tenant
 
 __all__ = [
     "AuditEvent",
     "Tenant",
     "ColumnMapping",
     "IngestJob",
+    "ForecastLog",
     "Customer",
     "Vehicle",
     "Dealer",

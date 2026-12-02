@@ -95,6 +95,11 @@ def get_customer_book(session: Session, filters: dict = None) -> pd.DataFrame:
             Customer.customer_segment,
             Customer.churn_risk_score,
             Customer.email_opt_in,
+            Customer.customer_type,
+            Customer.preferred_fuel_type,
+            Customer.preferred_vehicle_category,
+            Customer.loyalty_score,
+            Customer.marketing_response_score,
         ).statement,
         session.bind,
     )
@@ -185,3 +190,18 @@ def get_repeat_contribution(session: Session, filters: dict = None) -> dict:
         "ttm_pct": float(100 * ttm["is_repeat_txn"].mean()) if len(ttm) else 0.0,
         "all_pct": float(100 * df["is_repeat_txn"].mean()),
     }
+
+
+def get_customer_deals(session: Session, customer_id: str) -> pd.DataFrame:
+    """Every deal one customer has made with the group, newest first."""
+    q = (
+        session.query(
+            Sale.sale_date, Sale.brand, Sale.model, Sale.vehicle_category, Sale.financing_type, Sale.lease_maturity_date,
+            Sale.total_revenue_incl_tax.label("revenue"), Sale.units_sold.label("units"),
+            Dealer.dealer_name.label("store"), Dealer.dealer_id.label("store_id"),
+        )
+        .outerjoin(Dealer, Sale.dealer_id == Dealer.dealer_id)
+        .filter(Sale.customer_id == customer_id)
+        .order_by(Sale.sale_date.desc())
+    )
+    return pd.read_sql(q.statement, session.bind)

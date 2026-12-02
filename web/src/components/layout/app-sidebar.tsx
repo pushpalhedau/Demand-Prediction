@@ -62,33 +62,39 @@ export function AppSidebar({ me }: { me: Me }) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-14 justify-center border-b px-4 group-data-[collapsible=icon]:px-2">
-        <Link href="/" className="flex items-center" aria-label="PredictaX">
+        <Link href={available.has("tab.plan") ? "/plan" : "/"} className="flex items-center" aria-label="PredictaX">
           <Image src="/logo.png" alt="PredictaX" width={132} height={33} priority className="h-auto w-[132px] group-data-[collapsible=icon]:hidden" />
           <Image src="/logo-mark.png" alt="PredictaX" width={32} height={32} priority className="hidden size-8 group-data-[collapsible=icon]:block" />
         </Link>
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>{t("app.navigation")}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {NAV.filter((item) => available.has(item.key)).map((item) => {
-                const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                return (
-                  <SidebarMenuItem key={item.key}>
-                    <SidebarMenuButton asChild isActive={active} tooltip={t(item.key)}>
-                      <Link href={item.href} onClick={() => isMobile && setOpenMobile(false)}>
-                        <item.icon />
-                        <span>{t(item.key)}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {(["plan", "explore"] as const).map((group) => {
+          const items = NAV.filter((item) => item.group === group && available.has(item.key));
+          if (!items.length) return null;
+          return (
+            <SidebarGroup key={group}>
+              <SidebarGroupLabel>{t(`nav.${group}`)}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {items.map((item) => {
+                    const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                    return (
+                      <SidebarMenuItem key={item.key}>
+                        <SidebarMenuButton asChild isActive={active} tooltip={t(item.key)}>
+                          <Link href={item.href} onClick={() => isMobile && setOpenMobile(false)}>
+                            <item.icon />
+                            <span>{t(item.key)}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          );
+        })}
       </SidebarContent>
 
       <SidebarFooter className="border-t">

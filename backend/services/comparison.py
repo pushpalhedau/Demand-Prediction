@@ -2,15 +2,15 @@
 import pandas as pd
 
 from backend.analytics import yoy_attribution as ya
-from backend.core.formatting import compact_num, fmt_money
 from backend.db.session import with_session
 from backend.repositories import sales as sales_repo
+from backend.services import projection
 from backend.services.overview import project_series
 
 SPECIFIC_LABEL = ya.SPECIFIC_LABEL
-movement_sentences = ya.movement_sentences
-__all__ = ["SPECIFIC_LABEL", "driver_split", "drivers", "movement_sentences", "project_series", "scope_monthly_trend",
-           "tracking", "yoy_summary"]
+watch_cards = ya.watch_cards
+__all__ = ["SPECIFIC_LABEL", "driver_split", "drivers", "project_series", "scope_monthly_trend", "revenue_story", "tracking",
+           "watch_cards", "yoy_summary"]
 
 DIMENSIONS = ("store", "brand", "category")
 
@@ -18,6 +18,12 @@ DIMENSIONS = ("store", "brand", "category")
 @with_session
 def yoy_summary(session, filters: dict, measure: str) -> dict | None:
     return ya.summary(session, filters, measure)
+
+
+@with_session
+def revenue_story(session, filters: dict) -> dict:
+    """Why revenue moved against the year before, as plain money-in / money-out parts that add up to the change."""
+    return ya.revenue_story_for(session, filters)
 
 
 @with_session
@@ -51,7 +57,9 @@ def tracking(filters: dict, measure: str) -> dict:
     last_year = series[series.index.year == year - 1]
     this_year = series[series.index.year == year]
     months_ahead = 12 - len(this_year)
-    forecast = project_series(series, months_ahead) if months_ahead > 0 else pd.Series(dtype=float)
+    forecast = (projection.project(series, months_ahead, target="units_sold" if measure == "units" else "total_revenue_incl_tax",
+                                   group_scope=projection.is_group_scope(filters))
+                if months_ahead > 0 else pd.Series(dtype=float))
     forecast = forecast[forecast.index.year == year]
 
     def by_month(s: pd.Series) -> dict[int, float]:
@@ -86,22 +94,25 @@ def tracking(filters: dict, measure: str) -> dict:
     }
 
 
-def drivers(filters: dict, dimension: str, measure: str, only_significant: bool = False) -> dict:
-    """What moved the year-over-year change: each entity's move split into the group-wide part and its own part."""
+BARS_EACH_SIDE = 5
+
+
+def drivers(filters: dict, dimension: str, measure: str) -> dict:
+    """
+    What moved the year-over-year change: each entity's move split into the group-wide part and its own part. `rows` are the
+    biggest gains and the biggest drops against the group (a few of each side); `watch` are the cards worth acting on.
+    """
     split = driver_split(filters, dimension, measure)
     if split is None or split.empty:
         return {"status": "no_prior_year"}
-    n_significant = int(split["significant"].sum())
-    shown = split[split["significant"]] if (only_significant and n_significant >= 3) else split
-    shown = shown.reindex(shown["specific"].abs().sort_values(ascending=False).index)
-    cap = 16 if dimension == "store" else 12
-    shown = shown.head(cap).sort_values("specific")
-    formatter = compact_num if measure == "units" else fmt_money
+    gains = split[split["specific"] > 0].nlargest(BARS_EACH_SIDE, "specific")
+    drops = split[split["specific"] < 0].nsmallest(BARS_EACH_SIDE, "specific")
+    shown = pd.concat([drops, gains]).sort_values("specific")
     return {
         "status": "ok",
         "dimension": dimension,
         "specific_label": SPECIFIC_LABEL.get(dimension, "Specific"),
-        "n_significant": n_significant,
+        "n_significant": int(split["significant"].sum()),
         "rows": shown[["name", "total", "structural", "specific", "significant"]],
-        "sentences": movement_sentences(split, dimension, measure, formatter, limit=3),
+        "watch": watch_cards(split),
     }

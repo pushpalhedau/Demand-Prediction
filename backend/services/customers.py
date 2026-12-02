@@ -9,8 +9,9 @@ from backend.ml.lead_scoring import get_lead_form_context, get_lead_status, pred
 from backend.repositories import customers as customers_repo
 from backend.repositories import dealers as dealers_repo
 
-__all__ = ["customer_book", "dealer_directory", "estimated_gross", "lead_form_context", "lead_status", "lead_stores",
-           "queue_page", "repeat_contribution", "retention_overview", "score_lead", "segment_data"]
+__all__ = ["customer_book", "customer_detail", "dealer_directory", "estimated_gross", "lead_form_context", "lead_status",
+           "lead_stores", "queue_page", "repeat_contribution", "retention_overview", "score_lead", "search_customers",
+           "segment_data"]
 
 # How a lead's prior relationship with the group maps to the model's loyalty score.
 RELATIONSHIP_LOYALTY = {"new": 22.0, "service": 46.0, "repeat": 72.0}
@@ -40,13 +41,23 @@ def estimated_gross(brands: pd.Series) -> pd.Series:
     return gross_series(brands)
 
 
-QUEUE_COLUMNS = ["name", "store", "reason", "play", "when_days", "vehicle", "months_since_last_deal",
+@tenant_cache(ttl=300)
+def _book(filters: dict) -> pd.DataFrame:
+    return customer_book(filters)
+
+
+@with_session
+def customer_deals(session, customer_id: str) -> pd.DataFrame:
+    return customers_repo.get_customer_deals(session, customer_id)
+
+
+QUEUE_COLUMNS = ["customer_id", "name", "store", "reason", "play", "when_days", "vehicle", "months_since_last_deal",
                  "opportunity_amt", "email_opt_in"]
 
 
 @tenant_cache(ttl=300)
 def _queue(filters: dict) -> pd.DataFrame:
-    book = customer_book(filters)
+    book = _book(filters)
     if book.empty:
         return pd.DataFrame(columns=QUEUE_COLUMNS)
     q = retention.action_queue(book)
@@ -55,7 +66,7 @@ def _queue(filters: dict) -> pd.DataFrame:
 
 def retention_overview(filters: dict) -> dict:
     """Headline counts, what the outreach queue holds, where the book stands, and the segment panel."""
-    book = customer_book(filters)
+    book = _book(filters)
     if book.empty:
         return {"status": "no_customers"}
     buyers = book[book["n_deals"] > 0]
@@ -70,6 +81,7 @@ def retention_overview(filters: dict) -> dict:
         "queue_total": int(len(queue)),
         "queue_stores": sorted(queue["store"].dropna().unique().tolist()),
         "queue_reasons": queue["reason"].value_counts().to_dict(),
+        "queue_summary": retention.queue_summary(queue),
         "book": retention.book_state(book),
         "segments": retention.segment_panel(segments) if not segments.empty else [],
     }
@@ -105,3 +117,38 @@ def lead_status() -> dict:
 
 def score_lead(lead: dict) -> dict:
     return predict_deal_probability(lead)
+
+
+def customer_detail(filters: dict, customer_id: str) -> dict:
+    """
+    One customer's page: who they are to the group, why they are on the contact list (if they are), their deals and the lease
+    ahead, and where they sit in the contact list. The region filter is ignored so a customer is found from wherever a link came from.
+    """
+    scope = {**filters, "region": None}
+    book = _book(scope)
+    hit = book[book["customer_id"] == customer_id]
+    if hit.empty:
+        return {"status": "not_found"}
+    queue = _queue(scope)
+    mine = queue[queue["customer_id"] == customer_id]
+    directory = dealer_directory()
+    store_ids = dict(zip(directory["dealer_name"], directory["dealer_id"]))
+    out = retention.profile(hit.iloc[0], customer_deals(customer_id), mine.iloc[0] if not mine.empty else None, store_ids)
+    return {"status": "ok", **out, "position": retention.neighbours(queue, customer_id)}
+
+
+def search_customers(filters: dict, q: str, limit: int = 8) -> list[dict]:
+    """Customers whose name contains the text (contact-list members first, then by lifetime value)."""
+    needle = q.strip().lower()
+    if len(needle) < 2:
+        return []
+    book = _book({**filters, "region": None})
+    names = book["name"].fillna("")
+    hits = book[names.str.lower().str.contains(needle, regex=False)].copy()
+    if hits.empty:
+        return []
+    listed = set(_queue({**filters, "region": None})["customer_id"])
+    hits["listed"] = hits["customer_id"].isin(listed)
+    hits = hits.sort_values(["listed", "lifetime_revenue"], ascending=[False, False]).head(limit)
+    return [{"customer_id": r.customer_id, "name": r.name, "city": r.city, "segment": r.customer_segment, "listed": bool(r.listed)}
+            for r in hits.itertuples()]

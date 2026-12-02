@@ -13,6 +13,14 @@ First run on an empty database, and after every schema change:
 python -m backend.cli init-db             # creates tables, applies row-level security and grants (idempotent)
 ```
 
+**Run `init-db` on every deploy.** It is idempotent and only adds what is missing. Forecast tracking is **on by default**
+and needs the `forecast_log` table that `init-db` creates. If a deploy skips it, nothing breaks: the app checks once a
+minute whether the table exists, the Monthly Plan says "forecast tracking is not set up on this server yet", and no
+forecasts are recorded until it is created. To switch tracking off deliberately, set `FORECAST_LOG=0`. Tracking records
+the first three forecast months at every retrain and import (and whenever the forecast page is opened), then scores them
+against actual sales once a month is fully booked in the data, so the first result appears about a month after go-live and
+the first upload that covers it.
+
 `reset-db --yes` drops every table. **This is irreversible and, if your `.env` points at a shared or production
 project, destroys everyone's data** -- there is no separate "the container's volume" to fall back on any more.
 
@@ -56,7 +64,7 @@ data*. The confirmed mapping is remembered.
 All on the new admin console (port 3002):
 
 * **History → Retrain models now** rebuilds the ML models from the data already loaded.
-* Every import trains the account's models automatically. To retrain every account at once (for example after a
+* Every import trains the account's models automatically (this also precomputes the forecast shown on the Monthly Plan and records it for tracking). To retrain every account at once (for example after a
   release that changes the models), run `python -m backend.cli train --all` from a shell that has the same `.env`
   (same `MODEL_DIR`) as wherever the API reads model files from -- training on a machine that saves to a different
   `MODEL_DIR` than the API reads from will make training look like it worked while the API still sees the old models.

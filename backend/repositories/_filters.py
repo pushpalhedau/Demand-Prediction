@@ -1,5 +1,9 @@
 """Shared filter helpers: turn the dashboard's filter dict into SQLAlchemy predicates."""
 
+from datetime import date
+
+import pandas as pd
+
 from backend.db.models import Dealer, Inventory, Sale
 
 
@@ -8,6 +12,24 @@ def shift_years(d, n):
         return d.replace(year=d.year - n)
     except ValueError:            # Feb 29 → Feb 28
         return d.replace(year=d.year - n, day=28)
+
+
+def trailing_year_windows(end_date=None) -> dict:
+    """
+    The last 12 whole calendar months up to `end_date`, and the 12 before them. This is THE definition of "this year against
+    last year" for every figure that says it (the Overview cards, the Monthly Plan's revenue story, the comparison page), so
+    they cannot disagree about which months they mean.
+    """
+    end_ts = pd.Timestamp(end_date or date.today())
+    cur_end = (end_ts.replace(day=1) + pd.offsets.MonthEnd(0)).normalize()
+    cur_start = (end_ts.replace(day=1) - pd.DateOffset(months=11)).normalize()
+    prior_end = cur_start - pd.Timedelta(days=1)
+    prior_start = (cur_start - pd.DateOffset(years=1)).normalize()
+    return {
+        "cur": (cur_start.date(), cur_end.date()),
+        "prior": (prior_start.date(), prior_end.date()),
+        "cur_label": cur_end.strftime("%b %Y"),
+    }
 
 
 def apply_dealer_scope(query, filters: dict):
@@ -20,6 +42,8 @@ def apply_dealer_scope(query, filters: dict):
         query = query.filter(Dealer.city == filters["city"])
     if filters.get("brand"):
         query = query.filter(Dealer.brand == filters["brand"])
+    if filters.get("store"):
+        query = query.filter(Dealer.dealer_id == filters["store"])
     return query
 
 
@@ -43,6 +67,8 @@ def apply_sale_filters(query, filters: dict = None):
         query = query.filter(Sale.brand == filters["brand"])
     if filters.get("financing_type"):
         query = query.filter(Sale.financing_type == filters["financing_type"])
+    if filters.get("store"):
+        query = query.filter(Sale.dealer_id == filters["store"])
 
     # Apply date filters
     if filters.get("start_date"):
@@ -67,4 +93,6 @@ def apply_inventory_filters(query, filters: dict = None):
         query = query.filter(Inventory.vehicle_category == filters["vehicle_category"])
     if filters.get("fuel_type"):
         query = query.filter(Inventory.fuel_type == filters["fuel_type"])
+    if filters.get("store"):
+        query = query.filter(Inventory.dealer_id == filters["store"])
     return query

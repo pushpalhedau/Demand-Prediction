@@ -21,9 +21,10 @@ NEW_VEHICLE_GROSS_MARGIN = 0.08   # front-end + F&I, for sizing lost-sale exposu
 AGED_THRESHOLD_DAYS = (45, 60, 75, 90, 120)
 AGED_DEFAULT_DAYS = 90
 WORKLIST_ROWS = 15
+WORKLIST_MAX_ROWS = 200      # the worklists are paged on screen; this only bounds the payload
 
 
-def position_frame(snapshot: pd.DataFrame) -> pd.DataFrame:
+def position_frame(snapshot: pd.DataFrame, *, gross_margin: float = NEW_VEHICLE_GROSS_MARGIN) -> pd.DataFrame:
     """
     Derive every position column once:
       _daily_demand  30-day forecast as a daily rate        _inbound       in transit + on order
@@ -42,16 +43,16 @@ def position_frame(snapshot: pd.DataFrame) -> pd.DataFrame:
     df["_cost_value"] = df["current_stock"] * df["price"].fillna(0) * INVOICE_COST_FACTOR
     df["_gp_at_risk"] = (
         daily * df["supplier_lead_time_days"].fillna(30) * df["price"].fillna(0)
-        * NEW_VEHICLE_GROSS_MARGIN * df["stockout_risk_score"].fillna(0)
+        * gross_margin * df["stockout_risk_score"].fillna(0)
     )
     return df
 
 
-def kpis(snap: pd.DataFrame, aged_days: int) -> dict:
+def kpis(snap: pd.DataFrame, aged_days: int, *, apr: float = FLOORPLAN_APR) -> dict:
     units = int(snap["current_stock"].sum())
     daily_demand = snap["demand_forecast_30d"].clip(lower=0).sum() / 30.0
     cost_value = float(snap["_cost_value"].sum())
-    floorplan_month = cost_value * FLOORPLAN_APR / 12.0
+    floorplan_month = cost_value * apr / 12.0
     fixed_month = max(float(snap["estimated_holding_cost"].sum()) - floorplan_month, 0.0)
     aged = snap[snap["days_in_stock"] > aged_days]
     return {
@@ -71,15 +72,26 @@ def kpis(snap: pd.DataFrame, aged_days: int) -> dict:
     }
 
 
-def coverage(snap: pd.DataFrame) -> dict | None:
-    """Does on-hand (+ inbound) stock cover the forecast demand over 30 / 60 / 90 days?"""
+def coverage(snap: pd.DataFrame, months: list[float] | None = None) -> dict | None:
+    """
+    Does on-hand (+ inbound) stock cover the forecast demand over 30 / 60 / 90 days?
+
+    With `months` (the group forecast for the next months, as the Demand Forecast tab shows them) the demand over 30, 60 and 90
+    days is the running total of those months, so the 90-day figure IS the forecast's three-month total. Without it, the
+    current daily rate is extended.
+    """
     daily_total = float((snap["demand_forecast_30d"].clip(lower=0) / 30.0).sum())
     if daily_total <= 0:
         return None
     on_hand = int(snap["current_stock"].sum())
     with_pipeline = on_hand + int(snap["transit_stock"].fillna(0).sum()) + int(snap["units_ordered"].fillna(0).sum())
-    return {"on_hand": on_hand, "with_pipeline": with_pipeline,
-            "demand": [{"days": h, "units": daily_total * h} for h in (30, 60, 90)]}
+    if months:
+        path = [max(float(m), 0.0) for m in months][:3]
+        path += [path[-1]] * (3 - len(path))
+        demand = [{"days": h, "units": float(sum(path[:i + 1]))} for i, h in enumerate((30, 60, 90))]
+    else:
+        demand = [{"days": h, "units": daily_total * h} for h in (30, 60, 90)]
+    return {"on_hand": on_hand, "with_pipeline": with_pipeline, "demand": demand}
 
 
 def stock_vs_demand(snap: pd.DataFrame) -> dict:
@@ -102,45 +114,6 @@ def stock_vs_demand(snap: pd.DataFrame) -> dict:
 
 def _vehicle_name(df: pd.DataFrame) -> pd.Series:
     return (df["brand"] + " " + df["model"] + " " + df["variant"].fillna("")).str.strip()
-
-
-def reorder_priorities(snap: pd.DataFrame) -> list[dict]:
-    """Lines below their reorder point, most urgent first, with how each shortfall can be covered."""
-    surplus_by_vehicle = {}
-    for vid, grp in snap[snap["_surplus_units"] > 0].groupby("vehicle_id"):
-        best = grp.loc[grp["_surplus_units"].idxmax()]
-        surplus_by_vehicle[vid] = (best["dealer_name"], int(best["_surplus_units"]))
-
-    r = snap[snap["reorder_needed"].fillna(False)].copy()
-    if r.empty:
-        return []
-    r["_urgency"] = (
-        r["stockout_risk_score"].fillna(0) * 0.5
-        + (r["supplier_lead_time_days"].fillna(30) / 70.0).clip(upper=1) * 0.3
-        + (r["_net_deficit"] / r["reorder_point"].replace(0, np.nan)).fillna(0).clip(upper=1) * 0.2
-    )
-
-    def cover(row) -> dict:
-        if row["_net_deficit"] <= 0:
-            return {"kind": "inbound", "units": int(row["_inbound"]), "store": None}
-        other = surplus_by_vehicle.get(row["vehicle_id"])
-        if other and other[0] != row["dealer_name"]:
-            return {"kind": "dealer_trade", "units": other[1], "store": other[0]}
-        return {"kind": "factory_order", "units": None, "store": None}
-
-    r["coverage"] = r.apply(cover, axis=1)
-    r = r.sort_values("_urgency", ascending=False)
-    return [
-        {
-            "dealer": row["dealer_name"], "vehicle": name, "region": row["region"],
-            "on_hand": int(row["current_stock"]), "inbound": int(row["_inbound"]),
-            "reorder_point": int(row["reorder_point"]), "net_short": int(row["_net_deficit"]),
-            "lead_time_days": int(row["supplier_lead_time_days"]) if pd.notna(row["supplier_lead_time_days"]) else 30,
-            "gp_at_risk": float(round(row["_gp_at_risk"], -2)),
-            "coverage": row["coverage"], "urgency": float(round(row["_urgency"] * 100)),
-        }
-        for (_, row), name in zip(r.iterrows(), _vehicle_name(r))
-    ]
 
 
 def aged_actions(snap: pd.DataFrame, aged_days: int) -> list[dict]:

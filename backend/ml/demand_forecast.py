@@ -53,6 +53,7 @@ def train_prophet_model(
     region: str = None,
     fuel_type: str = None,
     brand: str = None,
+    dealer_id: str = None,
     target: str = "units_sold",
     horizon_days: int = 90,
     interval_width: float = 0.95,
@@ -84,6 +85,8 @@ def train_prophet_model(
             sale_query = sale_query.filter(Sale.fuel_type == fuel_type)
         if brand:
             sale_query = sale_query.filter(Sale.brand == brand)
+        if dealer_id:
+            sale_query = sale_query.filter(Sale.dealer_id == dealer_id)
 
         sales_df = pd.read_sql(sale_query.statement, session.bind)
         if sales_df.empty:
@@ -206,16 +209,13 @@ def train_prophet_model(
         rmse = np.sqrt(mean_squared_error(y_true, y_pred))
         mae = mean_absolute_error(y_true, y_pred)
 
-        # Calculate baseline accuracy
-        mean_y = np.mean(y_true)
-        accuracy = 1.0 - (mae / mean_y) if mean_y > 0 else 0.0
-        accuracy = max(0.0, min(1.0, accuracy)) * 100 # percentage
-
+        # No "accuracy" percentage on purpose: 1 - MAE/mean on one 30-day daily holdout (scored with the TRUE future
+        # regressor values) is unstable and flattering. Measured accuracy comes from the rolling-origin backtest in
+        # backend/ml/champion.py. rmse/mae are kept only as raw holdout diagnostics.
         metrics = {
             "rmse": rmse,
             "mae": mae,
-            "accuracy": accuracy,
-            "historical_mean": mean_y
+            "historical_mean": float(np.mean(y_true)),
         }
 
         # Retrain model on full dataset for future forecast

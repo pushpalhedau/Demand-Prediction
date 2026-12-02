@@ -82,3 +82,16 @@ def test_the_model_signing_key_depends_on_the_auth_secret(env):
     a = get_settings().model_signing_key
     env({"SUPABASE_JWT_SECRET": "b" * 40})
     assert get_settings().model_signing_key != a
+
+
+def test_forecast_tracking_is_on_by_default_and_only_an_explicit_no_turns_it_off(monkeypatch):
+    from backend.core.config import get_settings
+
+    monkeypatch.delenv("FORECAST_LOG", raising=False)
+    assert get_settings().forecast_log is True
+    for off in ("0", "false", "No", "OFF"):
+        monkeypatch.setenv("FORECAST_LOG", off)
+        assert get_settings().forecast_log is False
+    for on in ("1", "true", "yes", ""):
+        monkeypatch.setenv("FORECAST_LOG", on)
+        assert get_settings().forecast_log is True

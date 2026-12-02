@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownRight, ArrowUpRight, Check } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartFrame } from "@/components/charts/chart-frame";
@@ -8,7 +8,6 @@ import { FORECAST_STROKE, ForecastGradient } from "@/components/charts/forecast-
 import { bridge, joinSeries } from "@/components/charts/series";
 import { valueTip } from "@/components/charts/tooltip";
 import { PanelSkeleton } from "@/components/data/chart-card";
-import { ConfidenceMeter } from "@/components/data/insight";
 import { Section } from "@/components/data/section";
 import { EmptyState, ErrorState } from "@/components/data/states";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,17 +16,21 @@ import { ApiError } from "@/lib/api";
 import { formatMonth } from "@/lib/format";
 import { useFormat, usePresentation } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import type { Play } from "@/lib/types";
+import Link from "next/link";
+import type { Recommendations as RecommendationsData } from "@/lib/types";
+
+/** Where each kind of play is worked on: the tab that holds the detail behind it. */
+export const PLAY_TAB: Record<string, { href: string; key: string }> = {
+  Inventory: { href: "/inventory", key: "tab.inventory" },
+  Allocation: { href: "/inventory", key: "tab.inventory" },
+  Demand: { href: "/forecasting", key: "tab.forecasting" },
+  Target: { href: "/regional", key: "tab.regional" },
+  Velocity: { href: "/regional", key: "tab.regional" },
+  Margin: { href: "/regional", key: "tab.regional" },
+};
 import { useRecommendations } from "./queries";
 
 const GRADIENT = "linear-gradient(90deg, var(--brand-from), var(--brand-to))";
-
-/** The server writes each play as reasoning plus, where it has one, a trailing "Fix: …" action. */
-function splitFix(detail: string): { reason: string; fix: string | null } {
-  const at = detail.search(/\bFix:\s*/);
-  if (at < 0) return { reason: detail, fix: null };
-  return { reason: detail.slice(0, at).trim(), fix: detail.slice(at).trim() };
-}
 
 export function Recommendations({ nav }: { nav: ReactNode }) {
   const query = useRecommendations();
@@ -65,9 +68,6 @@ export function Recommendations({ nav }: { nav: ReactNode }) {
 
   const { landing, plays } = data;
   const att = landing.attainment_pct ?? null;
-  const gap = landing.unit_gap ?? 0;
-  const short = gap > 0;
-  const atStake = plays.reduce((sum, p) => sum + p.impact_amt, 0);
 
   const config = {
     actual: { label: t("ov.rec.chart.actual"), color: "var(--chart-4)" },
@@ -89,42 +89,16 @@ export function Recommendations({ nav }: { nav: ReactNode }) {
     <div className="space-y-5">
       {nav}
 
-      <div className="bg-card grid gap-6 rounded-2xl border p-6 shadow-xs lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] lg:gap-0">
-        <div className="min-w-0 space-y-4 lg:pr-8">
-          {att === null ? (
-            <p className="font-heading text-lg font-semibold">{t("ov.rec.head_noplan", { n: plays.length, value: fmt.money(atStake) })}</p>
-          ) : (
-            <>
-              <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="font-heading text-lg font-semibold tracking-[-0.01em]">{t("ov.rec.landing_head", { pct: fmt.num(att) })}</span>
-                <span className={cn("tabular inline-flex items-center gap-0.5 text-xs font-medium", short ? "text-destructive" : "text-success")}>
-                  {short ? <ArrowDownRight className="size-3" aria-hidden /> : <ArrowUpRight className="size-3" aria-hidden />}
-                  {short ? "−" : "+"}{fmt.num(Math.abs(gap))} {t("ov.trend.units").toLowerCase()}
-                </span>
-              </p>
-              <PlanBar value={att} label={t("ov.target")} />
-            </>
-          )}
-        </div>
-        <div className="space-y-1.5 border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
-          <p className="font-heading tabular text-2xl leading-none font-semibold tracking-[-0.02em]">{fmt.money(atStake)}</p>
-          <p className="text-muted-foreground text-xs">{t("ov.rec.value_across", { n: plays.length })}</p>
-          {att !== null && (
-            <p className={cn("flex items-center gap-1.5 pt-1 text-xs font-medium", short ? "text-destructive" : "text-success")}>
-              {short ? <ArrowDownRight className="size-3.5" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
-              {short ? `${t("ov.rec.extra_val", { v: fmt.num(landing.gap_per_store_month ?? 0) })} · ${t("ov.rec.extra_sub")}` : t("ov.rec.no_extra")}
-            </p>
-          )}
-          {att !== null && <p className="text-muted-foreground text-xs">{t("ov.rec.landing_money", { money: fmt.money(Math.abs(gap) * data.gross_per_unit) })}</p>}
-        </div>
-      </div>
+      <TargetSummary data={data} />
 
-      <Section card title={t("ov.rec.next.title")} description={t("ov.rec.next.caption")}>
+      <Section card title={t("ov.rec.next.title")}>
         {plays.length ? (
-          <div className="space-y-3">
-            {plays.map((p, i) => (
-              <PlayCard key={`${p.title}-${i}`} play={p} total={atStake} />
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm leading-relaxed">{t("ov.rec.plan_pointer", { n: plays.length })}</p>
+            <Link href="/plan" className="hover:bg-accent inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors">
+              {t("ov.rec.open", { tab: t("tab.plan") })}
+              <ArrowRight className="size-3.5" aria-hidden />
+            </Link>
           </div>
         ) : (
           <EmptyState title={t("ov.rec.on_track")}>{t("ov.rec.none")}</EmptyState>
@@ -190,51 +164,108 @@ export function Recommendations({ nav }: { nav: ReactNode }) {
   );
 }
 
-/** Progress to plan on a 0–125% scale, with the 100% mark labelled. */
-function PlanBar({ value, label }: { value: number; label: string }) {
-  const max = Math.max(125, Math.ceil(value / 5) * 5 + 5);
+/**
+ * "Are we on track for the yearly target?" answered in one sentence, with the three numbers behind it (sold, expected, target) and
+ * what closing the gap takes. Everything here is measured except the profit, which is an estimate and says so.
+ */
+function TargetSummary({ data }: { data: RecommendationsData }) {
+  const { t, lang } = usePresentation();
+  const fmt = useFormat();
+  const { landing } = data;
+  const target = landing.annual_target ?? 0;
+  const sold = landing.ttm_units ?? 0;
+  const expected = landing.projected_12m_units ?? 0;
+  const gap = landing.unit_gap ?? 0; // target minus expected: above zero means short of the target
+  const stores = landing.n_stores ?? 0;
+  const word = (n: number) => t(Math.round(n) === 1 ? "ov.pt.car" : "ov.pt.cars");
+  const period = (points: { x: string }[] | undefined, from: number, to?: number) => {
+    const part = (points ?? []).slice(from, to);
+    return part.length ? `${formatMonth(part[0]!.x.slice(0, 7), lang)} – ${formatMonth(part[part.length - 1]!.x.slice(0, 7), lang)}` : "";
+  };
+
+  if (!target) {
+    return (
+      <section className="bg-card space-y-2 rounded-2xl border p-6 shadow-xs">
+        <h2 className="text-muted-foreground text-xs font-semibold tracking-[0.08em] uppercase">{t("ov.pt.question")}</h2>
+        <p className="font-heading text-lg font-semibold">{t("ov.rec.noplan")}</p>
+      </section>
+    );
+  }
+
+  const soldPct = (sold / target) * 100;
+  const expectedPct = (expected / target) * 100;
+  const state: "short" | "on" | "ahead" = Math.abs(gap) <= target * 0.005 ? "on" : gap > 0 ? "short" : "ahead";
+  const tone = state === "short" ? "text-destructive" : "text-success";
+  const answer = t(`ov.pt.answer_${state}`, {
+    expected: fmt.num(expected),
+    cars_word: word(expected),
+    gap: `${fmt.num(Math.abs(gap))} ${word(Math.abs(gap))}`,
+    target: fmt.num(target),
+  });
+
+  const perStore = landing.gap_per_store_month ?? 0;
+  const shown = perStore < 10 ? Math.round(perStore * 10) / 10 : Math.round(perStore);
+  const money = fmt.money(Math.abs(gap) * data.gross_per_unit);
+  const max = Math.max(125, Math.ceil(Math.max(soldPct, expectedPct) / 5) * 5 + 5);
   const at = (v: number) => `${Math.min(100, (v / max) * 100)}%`;
+
   return (
-    <div role="img" aria-label={`${label}: 100%`}>
-      <div className="bg-muted relative h-1.5 rounded-full">
-        <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: at(value), background: GRADIENT }} />
-        <div className="bg-foreground absolute -inset-y-1 w-px" style={{ left: at(100) }} />
+    <section className="bg-card space-y-5 rounded-2xl border p-6 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-muted-foreground text-xs font-semibold tracking-[0.08em] uppercase">{t("ov.pt.question")}</h2>
+        <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium", tone)}>{t(`ov.pt.status_${state}`)}</span>
       </div>
-      <div className="text-muted-foreground tabular relative mt-1.5 h-3 text-[10px]">
-        <span className="absolute left-0">0</span>
-        <span className="absolute -translate-x-1/2 tracking-[0.08em] uppercase" style={{ left: at(100) }}>{label}</span>
-        <span className="absolute right-0">{max}%</span>
+
+      <p className="font-heading max-w-4xl text-xl leading-snug font-semibold tracking-[-0.01em]">{answer}</p>
+
+      <div role="img" aria-label={`${t("ov.pt.sold")}: ${fmt.num(soldPct)}%; ${t("ov.pt.expected")}: ${fmt.num(expectedPct)}%; ${t("ov.pt.target")}: 100%`}>
+        <div className="bg-muted relative h-2.5 rounded-full">
+          <div className="absolute inset-y-0 left-0 rounded-full opacity-35" style={{ width: at(expectedPct), background: GRADIENT }} />
+          <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: at(soldPct), background: GRADIENT }} />
+          <div className="bg-foreground absolute -inset-y-1 w-0.5 rounded-full" style={{ left: at(100) }} />
+        </div>
       </div>
-    </div>
+
+      <dl className="grid gap-5 sm:grid-cols-3">
+        <Figure marker={<span className="size-2.5 rounded-full" style={{ background: GRADIENT }} />} label={t("ov.pt.sold")}
+          detail={period(landing.history, -12)} value={fmt.num(sold)} note={t("ov.pt.pct_of_target", { pct: fmt.num(soldPct) })} />
+        <Figure marker={<span className="size-2.5 rounded-full opacity-35" style={{ background: GRADIENT }} />} label={t("ov.pt.expected")}
+          detail={period(landing.projection, 0)} value={fmt.num(expected)} note={t("ov.pt.pct_of_target", { pct: fmt.num(expectedPct) })} />
+        <Figure marker={<span className="bg-foreground h-3 w-0.5 rounded-full" />} label={t("ov.pt.target")} detail={t("ov.pt.target_sub")}
+          value={fmt.num(target)} />
+      </dl>
+
+      <div className="space-y-1 border-t pt-4 text-sm leading-relaxed">
+        {state === "short" ? (
+          <>
+            <p className="font-medium">
+              {perStore < 0.5
+                ? t("ov.pt.close_less", { stores })
+                : t("ov.pt.close_more", { stores, n: fmt.num(shown, shown % 1 ? 1 : 0), cars_word: t(shown === 1 ? "ov.pt.car" : "ov.pt.cars") })}
+            </p>
+            <p className="text-muted-foreground">{t("ov.pt.money_short", { money })}</p>
+          </>
+        ) : (
+          <>
+            <p className="font-medium">{t("ov.rec.no_extra")}</p>
+            {state === "ahead" && <p className="text-muted-foreground">{t("ov.pt.money_ahead", { money })}</p>}
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 
-function PlayCard({ play: p, total }: { play: Play; total: number }) {
-  const { t } = usePresentation();
-  const fmt = useFormat();
-  const { reason, fix } = splitFix(p.detail);
-  const share = total ? (p.impact_amt / total) * 100 : 0;
+function Figure({ marker, label, detail, value, note }: { marker: ReactNode; label: string; detail?: string; value: string; note?: string }) {
   return (
-    <article className="bg-card border-border grid gap-4 rounded-lg border p-4 sm:grid-cols-[minmax(0,1fr)_13rem] sm:gap-6">
-      <div className="min-w-0 space-y-2">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-semibold tracking-[0.08em] uppercase">
-          <span className="size-1.5 rounded-full" style={{ background: p.accent }} aria-hidden />
-          <span style={{ color: p.accent }}>{p.category}</span>
-          <span className="text-muted-foreground/60" aria-hidden>·</span>
-          <span className="normal-case tracking-normal"><ConfidenceMeter level={p.confidence} label={t("ov.rec.confidence", { level: t(`conf.${p.confidence}`) })} /></span>
-        </p>
-        <h3 className="font-heading text-[15px] leading-snug font-semibold text-balance">{p.title}</h3>
-        <p className="text-muted-foreground text-sm leading-relaxed">{reason}</p>
-        {fix && <p className="bg-muted text-foreground/80 inline-block rounded-md px-2.5 py-1 text-xs">{fix}</p>}
-      </div>
-      <div className="space-y-1.5 sm:border-l sm:pl-6">
-        <p className="font-heading tabular text-success text-2xl leading-none font-semibold tracking-[-0.02em]">{fmt.money(p.impact_amt)}</p>
-        <p className="text-muted-foreground text-xs">{t("ov.rec.est_value")}</p>
-        <div className="bg-muted mt-2 h-1 rounded-full">
-          <div className="h-full rounded-full" style={{ width: `${Math.min(100, share)}%`, background: GRADIENT }} />
-        </div>
-        <p className="text-muted-foreground tabular text-[11px]">{t("ov.rec.share_total", { pct: fmt.num(share), total: fmt.money(total) })}</p>
-      </div>
-    </article>
+    <div className="min-w-0 space-y-1">
+      <dt className="flex items-center gap-2 text-sm font-medium">
+        {marker}
+        {label}
+      </dt>
+      {detail && <p className="text-muted-foreground text-xs">{detail}</p>}
+      <dd className="font-heading tabular text-2xl leading-tight font-semibold">{value}</dd>
+      {note && <p className="text-muted-foreground text-xs">{note}</p>}
+    </div>
   );
 }

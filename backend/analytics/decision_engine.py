@@ -23,7 +23,9 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import case, func
 
-from backend.core.formatting import fmt_money
+from backend.analytics import inventory_health as health
+from backend.analytics import play_text as pt
+from backend.core.formatting import fmt_money, fmt_num
 from backend.core.log import get_logger
 from backend.db.models import Dealer, Sale
 from backend.repositories._filters import apply_sale_filters, shift_years
@@ -75,6 +77,10 @@ class Play:
     confidence: str          # High | Medium | Low
     store: str | None = None
     tags: list = field(default_factory=list)
+    scenario: str = ""       # the catalog entry this play was written from (see play_text.py)
+    direction: str = ""      # "out" money going out | "missing" income not coming in | "unlock" income to earn
+    money: str = ""          # one plain sentence on the money: how much, which way, over what time
+    why: str = ""            # one short sentence on why, with the evidence
 
     @property
     def rank_score(self) -> float:
@@ -158,14 +164,14 @@ def _annual_target(session, filters: dict) -> int:
     return int(q.scalar() or 0)
 
 
-def project_year_end(session, filters: dict) -> dict:
+def project_year_end(session, filters: dict, projector=None) -> dict:
     """Forward 12-month projection for the in-scope group vs. the sum of the
     stores' own annual unit targets."""
     m = _monthly_units(session, filters)
     if m.empty:
         return {}
     s = m.set_index("date")["units"]
-    proj = project_series(s, 12)
+    proj = (projector or project_series)(s, 12)
 
     n_stores = session.query(func.count(Dealer.dealer_id))
     f = filters or {}
@@ -231,22 +237,20 @@ def _play_allocation(snap: pd.DataFrame, bm: Bench) -> list[Play]:
             continue
         tight = defc["dos"] < 18
         impact = movable * bm.gross_per_unit * TURN_ON_TRANSFER
+        scenario = "allocation.transfer_tight" if tight else "allocation.transfer"
+        text = pt.render(scenario, amount=fmt_money(impact), movable=fmt_num(movable), cat=cat.lower(), to_store=defc["dealer_name"],
+                         to_dos=fmt_num(defc["dos"]), from_store=sup["dealer_name"], from_dos=fmt_num(sup["dos"]))
         plays.append(Play(
             category="Allocation",
-            title=f"Move about {movable} {cat.lower()} cars to {defc['dealer_name']}",
-            detail=(
-                f"{defc['dealer_name']} has only about {defc['dos']:.0f} days of "
-                f"{cat.lower()} stock left"
-                f"{' and could run out' if tight else ''}, while {sup['dealer_name']} "
-                f"has {sup['dos']:.0f} days' worth sitting unsold. Moving cars from the "
-                f"overstocked store to the short one puts them in front of buyers instead "
-                f"of ageing on the lot."
-            ),
+            title=text["title"],
+            detail=text["detail"],
             impact_amt=impact,
-            horizon="next 60 days",
+            horizon=pt.horizon("next_60_days"),
             confidence="High" if tight and sup["dos"] > 95 else "Medium",
             store=defc["dealer_name"],
             tags=[cat, "inventory transfer"],
+            scenario=scenario,
+            direction=pt.DIRECTION[scenario], money=text["money"], why=text["why"],
         ))
     return plays
 
@@ -277,40 +281,39 @@ def _play_targets(session, filters: dict, scorecard: pd.DataFrame, bm: Bench) ->
     for _, r in behind.head(2).iterrows():
         gap = r["target"] - r["pace_units"]
         strong = r["attainment_pct"] < 85 and r["pace_pct"] < 82 and r["ttm_units"] > 500
+        impact = gap * bm.gross_per_unit
+        text = pt.render("targets.behind", amount=fmt_money(impact), store=r["dealer_name"], attainment=fmt_num(r["attainment_pct"]),
+                         target=fmt_num(r["target"]), pace=fmt_num(r["pace_units"]), per_month=fmt_num(gap / 12))
         plays.append(Play(
             category="Target",
-            title=f"{r['dealer_name']} is behind its sales plan and not catching up",
-            detail=(
-                f"Over the last 12 months it reached {r['attainment_pct']:.0f}% of its "
-                f"{r['target']:,.0f}-car plan, and its recent pace (last 90 days) points to "
-                f"about {r['pace_units']:,.0f} cars for the year. Getting back on plan means "
-                f"roughly {gap / 12:,.0f} more sales a month, for example through more "
-                f"advertising, a change of sales manager, or sending it more stock."
-            ),
-            impact_amt=gap * bm.gross_per_unit,
-            horizon="this plan year",
+            title=text["title"],
+            detail=text["detail"],
+            impact_amt=impact,
+            horizon=pt.horizon("plan_year"),
             confidence="High" if strong else "Medium",
             store=r["dealer_name"],
             tags=["pace to plan"],
+            scenario="targets.behind",
+            direction=pt.DIRECTION["targets.behind"], money=text["money"], why=text["why"],
         ))
     ahead = d[(d["attainment_pct"] > 108) & (d["pace_pct"] > 110)].sort_values("pace_pct", ascending=False)
     if not ahead.empty:
         r = ahead.iloc[0]
         surplus = r["pace_units"] - r["target"]
+        impact = surplus * bm.gross_per_unit * 0.5
+        text = pt.render("targets.ahead", amount=fmt_money(impact), store=r["dealer_name"], surplus=fmt_num(surplus), attainment=fmt_num(r["attainment_pct"]),
+                         pace=fmt_num(r["pace_units"]), target=fmt_num(r["target"]))
         plays.append(Play(
             category="Target",
-            title=f"{r['dealer_name']} is beating its plan by about {surplus:,.0f} cars",
-            detail=(
-                f"It has hit {r['attainment_pct']:.0f}% of plan over the last 12 months, and "
-                f"its recent pace points to {r['pace_units']:,.0f} cars against a "
-                f"{r['target']:,.0f} plan. Send it more stock now, or raise its target for "
-                f"next year: it is currently set too low."
-            ),
-            impact_amt=surplus * bm.gross_per_unit * 0.5,
-            horizon="this plan year",
+            title=text["title"],
+            detail=text["detail"],
+            impact_amt=impact,
+            horizon=pt.horizon("plan_year"),
             confidence="Medium",
             store=r["dealer_name"],
             tags=["capacity", "allocation"],
+            scenario="targets.ahead",
+            direction=pt.DIRECTION["targets.ahead"], money=text["money"], why=text["why"],
         ))
     return plays
 
@@ -354,36 +357,48 @@ def _play_margin(session, filters: dict, scorecard: pd.DataFrame) -> list[Play]:
         if excess < 600:
             continue
         annual = excess * units
+        impact = annual * RECOVERABLE_SHARE
+        text = pt.render("margin.discounting", amount=fmt_money(impact), store=nm, excess=fmt_money(excess, compact=False), annual=fmt_money(annual, compact=False))
         plays.append(Play(
             category="Margin",
-            title=f"{nm} is discounting about {fmt_money(excess, compact=False)} more per car than other stores",
-            detail=(
-                f"Allowing for the mix of vehicles it sells, {nm} gives away about "
-                f"{fmt_money(excess, compact=False)} more per car than the group average once discounts, "
-                f"trade-in over-payments and trade-in bonuses are added up, roughly "
-                f"{fmt_money(annual, compact=False)} a year. This is about tighter deal approval and clear "
-                f"pricing limits, not about selling more cars."
-            ),
-            impact_amt=annual * RECOVERABLE_SHARE,
-            horizon="ongoing",
+            title=text["title"],
+            detail=text["detail"],
+            impact_amt=impact,
+            horizon=pt.horizon("ongoing"),
             confidence="High" if excess > 1200 and units > 250 else "Medium",
             store=nm,
             tags=["true concession", "desk process"],
+            scenario="margin.discounting",
+            direction=pt.DIRECTION["margin.discounting"], money=text["money"], why=text["why"],
         ))
     return plays
+
+
+def aged_by_store(snap: pd.DataFrame, aged_days: int = 90) -> pd.DataFrame:
+    """
+    Stock older than `aged_days`, per store, on the SAME definitions the Inventory page uses so the two never disagree:
+    capital is valued at invoice cost (not list price), and the cost of holding is the line's monthly holding cost (its per-car
+    daily rate times the cars, times 30) shown here per day. Columns: dealer_name, units, value, monthly_hold, daily_hold.
+    """
+    aged = snap[snap["days_in_stock"] > aged_days]
+    if aged.empty:
+        return pd.DataFrame(columns=["dealer_name", "units", "value", "monthly_hold", "daily_hold"])
+    grp = aged.groupby("dealer_name").agg(
+        units=("current_stock", "sum"),
+        value=("inventory_value_amt", "sum"),
+        monthly_hold=("estimated_holding_cost", "sum"),
+    ).reset_index()
+    grp["value"] = grp["value"] * health.INVOICE_COST_FACTOR
+    grp["daily_hold"] = grp["monthly_hold"] / 30.0
+    return grp.sort_values("value", ascending=False)
 
 
 def _play_aged_inventory(snap: pd.DataFrame) -> list[Play]:
     if snap.empty or "days_in_stock" not in snap.columns:
         return []
-    aged = snap[snap["days_in_stock"] > 90]
-    if aged.empty:
+    grp = aged_by_store(snap)
+    if grp.empty:
         return []
-    grp = aged.groupby("dealer_name").agg(
-        units=("current_stock", "sum"),
-        value=("inventory_value_amt", "sum"),
-        daily_hold=("holding_cost_per_day", "sum"),
-    ).reset_index().sort_values("value", ascending=False)
 
     plays: list[Play] = []
     for _, r in grp.iterrows():
@@ -392,20 +407,19 @@ def _play_aged_inventory(snap: pd.DataFrame) -> list[Play]:
         # ~6% of an aged unit's value erodes each quarter it sits: floorplan
         # interest plus the deeper markdown it takes to finally move.
         impact = r["value"] * 0.06 + r["daily_hold"] * 90
+        text = pt.render("inventory.aged", amount=fmt_money(impact), store=r["dealer_name"], value=fmt_money(r["value"], compact=False),
+                         units=fmt_num(int(r["units"])), daily=fmt_money(r["daily_hold"], compact=False))
         plays.append(Play(
             category="Inventory",
-            title=f"{fmt_money(r['value'], compact=False)} tied up in slow-moving stock at {r['dealer_name']}",
-            detail=(
-                f"{int(r['units'])} vehicles have been in stock more than 90 days at "
-                f"{r['dealer_name']}, costing about {fmt_money(r['daily_hold'], compact=False)} a day to hold "
-                f"and losing value the longer they sit. Move them to a store that is selling "
-                f"that model, or discount them now while there is still profit to protect."
-            ),
+            title=text["title"],
+            detail=text["detail"],
             impact_amt=impact,
-            horizon="next 90 days",
+            horizon=pt.horizon("next_90_days"),
             confidence="High",
             store=r["dealer_name"],
             tags=["aged units", "floorplan"],
+            scenario="inventory.aged",
+            direction=pt.DIRECTION["inventory.aged"], money=text["money"], why=text["why"],
         ))
         if len(plays) >= 2:
             break
@@ -440,60 +454,87 @@ def _play_fni(session, filters: dict, scorecard: pd.DataFrame, bm: Bench) -> lis
         if gap < 5:
             continue
         deals = (gap / 2 / 100) * r["units"]
+        store_name = name.get(r["dealer_id"], r["dealer_id"])
+        impact = deals * bm.fni_per_deal
+        text = pt.render("fni.low_penetration", amount=fmt_money(impact), store=store_name, gap=fmt_num(gap), pen=fmt_num(r["pen"]), median=fmt_num(median),
+                         deals=fmt_num(deals), per_deal=fmt_money(bm.fni_per_deal, compact=False))
         plays.append(Play(
             category="F&I",
-            title=(f"{name.get(r['dealer_id'], r['dealer_id'])} arranges fewer finance and "
-                   f"lease deals than other stores: by {gap:.0f} points"),
-            detail=(
-                f"{name.get(r['dealer_id'], r['dealer_id'])} arranges finance or leasing on "
-                f"{r['pen']:.0f}% of its sales, against {median:.0f}% across the group. "
-                f"Closing half of that gap would add about {deals:,.0f} finance or lease "
-                f"deals a year, each worth roughly {fmt_money(bm.fni_per_deal, compact=False)} in profit."
-            ),
-            impact_amt=deals * bm.fni_per_deal,
-            horizon="next 12 months",
+            title=text["title"],
+            detail=text["detail"],
+            impact_amt=impact,
+            horizon=pt.horizon("next_12_months"),
             confidence="Medium",
-            store=name.get(r["dealer_id"], r["dealer_id"]),
+            store=store_name,
             tags=["F&I penetration", "desk process"],
+            scenario="fni.low_penetration",
+            direction=pt.DIRECTION["fni.low_penetration"], money=text["money"], why=text["why"],
         ))
     return plays
 
 
-def _play_velocity(scorecard: pd.DataFrame, bm: Bench) -> list[Play]:
-    """A store whose deals take materially longer to close than the group,
-    pipeline / desk friction that costs ups and carrying days."""
+# Closing speed -> money is an ASSUMPTION, not a measurement: the data records customers who bought, never those who left. The
+# rule of thumb is that each extra day of delay costs 1/VELOCITY_DAYS_PER_FULL_LOSS of a store's yearly sales, up to a ceiling.
+# When the delay is so long that the ceiling is reached, the figure would just be the ceiling itself, so no amount is shown (the
+# days-to-close figure stays visible on Store Performance, and a note says the amount was withheld).
+VELOCITY_DAYS_PER_FULL_LOSS = 60.0
+VELOCITY_MAX_SHARE = 0.15
+VELOCITY_MIN_STORE_UNITS = 150
+VELOCITY_MIN_STORES = 5
+VELOCITY_MIN_EXTRA_DAYS = 6
+
+
+def _velocity_gap(scorecard: pd.DataFrame):
+    """(slowest comparable store, group median days, extra days) or None when no store is meaningfully slower."""
     if scorecard.empty or "avg_days_to_close" not in scorecard.columns:
-        return []
+        return None
     d = scorecard.dropna(subset=["avg_days_to_close"]).copy()
-    d = d[d["units_sold"] >= 150]
-    if len(d) < 5:
-        return []
+    d = d[d["units_sold"] >= VELOCITY_MIN_STORE_UNITS]
+    if len(d) < VELOCITY_MIN_STORES:
+        return None
     med = d["avg_days_to_close"].median()
     worst = d.sort_values("avg_days_to_close", ascending=False).iloc[0]
     extra = worst["avg_days_to_close"] - med
-    if extra < 6:
+    if extra < VELOCITY_MIN_EXTRA_DAYS:
+        return None
+    return worst, med, extra
+
+
+def velocity_withheld(scorecard: pd.DataFrame) -> bool:
+    """A store is clearly slower, but the delay is past the point where the money estimate means anything."""
+    gap = _velocity_gap(scorecard)
+    return bool(gap and gap[2] / VELOCITY_DAYS_PER_FULL_LOSS > VELOCITY_MAX_SHARE)
+
+
+def _play_velocity(scorecard: pd.DataFrame, bm: Bench) -> list[Play]:
+    """A store whose deals take longer to close than the group: a possible cost, stated as such, with its assumption."""
+    gap = _velocity_gap(scorecard)
+    if gap is None:
         return []
-    # every extra day in the pipeline is roughly one lost deal per N ups; model
-    # the drag as a share of TTM units proportional to the delay.
-    lost = worst["ttm_units"] * min(extra / 60.0, 0.15)
+    worst, med, extra = gap
+    share = extra / VELOCITY_DAYS_PER_FULL_LOSS
+    if share > VELOCITY_MAX_SHARE:
+        return []
+    lost = worst["ttm_units"] * share
+    impact = lost * bm.gross_per_unit * RECOVERABLE_SHARE
+    text = pt.render("velocity.slow_close", amount=fmt_money(impact), store=worst["dealer_name"], extra=fmt_num(extra),
+                     days=fmt_num(worst["avg_days_to_close"]), median=fmt_num(med), lost=fmt_num(lost),
+                     per_day=fmt_num(100.0 / VELOCITY_DAYS_PER_FULL_LOSS, 1), cap=fmt_num(VELOCITY_MAX_SHARE * 100))
     return [Play(
         category="Velocity",
-        title=f"Sales at {worst['dealer_name']} take {extra:.0f} days longer to close than elsewhere",
-        detail=(
-            f"On average a customer here takes {worst['avg_days_to_close']:.0f} days from "
-            f"first contact to buying, against {med:.0f} days across the group. That delay is "
-            f"worth roughly {lost:,.0f} lost sales a year as buyers go elsewhere, a "
-            f"follow-up and sales-process fix."
-        ),
-        impact_amt=lost * bm.gross_per_unit * RECOVERABLE_SHARE,
-        horizon="ongoing",
-        confidence="Medium" if extra > 10 else "Low",
+        title=text["title"],
+        detail=text["detail"],
+        impact_amt=impact,
+        horizon=pt.horizon("ongoing"),
+        confidence="Low",                                  # an assumed link, never better than low
         store=worst["dealer_name"],
         tags=["lead-to-close", "BDC"],
+        scenario="velocity.slow_close",
+        direction=pt.DIRECTION["velocity.slow_close"], money=text["money"], why=text["why"],
     )]
 
 
-def _play_category_momentum(session, filters: dict, snap: pd.DataFrame, bm: Bench) -> list[Play]:
+def _play_category_momentum(session, filters: dict, snap: pd.DataFrame, bm: Bench, projector=None) -> list[Play]:
     """A segment the group's demand is projected to fall in while it is still
     carrying a full lot of it: cut orders or move the metal with incentive."""
     tf = {k: v for k, v in (filters or {}).items()
@@ -520,32 +561,56 @@ def _play_category_momentum(session, filters: dict, snap: pd.DataFrame, bm: Benc
         s = sub.sort_values("date").set_index("date")["units"]
         if s.tail(12).sum() < 200:
             continue
-        proj = project_series(s, 12).sum()
+        proj = (projector or project_series)(s, 12).sum()
         recent = s.tail(12).sum()
         change = (proj / recent - 1) * 100 if recent else 0
         dos = dos_by_cat.get(cat, 0)
         if change < -8 and dos > 55:
+            impact = recent * (abs(change) / 100) * bm.gross_per_unit * 0.4
+            text = pt.render("demand.falling_high_stock", amount=fmt_money(impact), cat=cat, cat_lower=cat.lower(), change=fmt_num(abs(change)), dos=fmt_num(dos))
             plays.append(Play(
                 category="Demand",
-                title=f"{cat} demand looks set to fall about {abs(change):.0f}%, and stock is high",
-                detail=(
-                    f"The group's {cat.lower()} sales are trending about {abs(change):.0f}% "
-                    f"below the last 12 months, while the lot is holding around {dos:.0f} "
-                    f"days of supply. Reduce the next order, or move the stock now with a "
-                    f"targeted offer before demand drops."
-                ),
-                impact_amt=recent * (abs(change) / 100) * bm.gross_per_unit * 0.4,
-                horizon="next two quarters",
+                title=text["title"],
+                detail=text["detail"],
+                impact_amt=impact,
+                horizon=pt.horizon("next_two_quarters"),
                 confidence="Medium",
                 store=None,
                 tags=[cat, "order planning"],
+                scenario="demand.falling_high_stock",
+                direction=pt.DIRECTION["demand.falling_high_stock"], money=text["money"], why=text["why"],
+            ))
+        elif change > 8 and 0 < dos < 30:
+            impact = recent * (change / 100) * bm.gross_per_unit * 0.4
+            text = pt.render("demand.rising_low_stock", amount=fmt_money(impact), cat=cat, cat_lower=cat.lower(), change=fmt_num(change), dos=fmt_num(dos))
+            plays.append(Play(
+                category="Demand",
+                title=text["title"],
+                detail=text["detail"],
+                impact_amt=impact,
+                horizon=pt.horizon("next_two_quarters"),
+                confidence="Medium",
+                store=None,
+                tags=[cat, "order planning"],
+                scenario="demand.rising_low_stock",
+                direction=pt.DIRECTION["demand.rising_low_stock"], money=text["money"], why=text["why"],
             ))
     return plays
 
 
-def generate_plays(session, filters: dict, limit: int = 5) -> list[Play]:
-    """Run every generator, rank by (impact × confidence), return the top `limit`."""
+def generate_plays(session, filters: dict, limit: int = 5, projector=None, snapshot_view=None) -> list[Play]:
+    """Run every generator, rank by (impact x confidence), return the top `limit`."""
+    return generate_plays_and_notes(session, filters, limit=limit, projector=projector, snapshot_view=snapshot_view)[0]
+
+
+def generate_plays_and_notes(session, filters: dict, limit: int = 5, projector=None, snapshot_view=None) -> tuple[list[Play], list[dict]]:
+    """
+    The top plays plus the notes that go with them: which checks could not run (no stock data, no targets, one store, short
+    history) and, when nothing fired, whether that means "nothing stands out". An empty result is never a silent blank.
+    """
     snap = get_inventory_snapshot(session, filters)
+    if snapshot_view is not None and not snap.empty:
+        snap = snapshot_view(snap)          # put the stock's demand on the Demand Forecast's footing (services decides how)
     scorecard = get_dealer_performance_leaderboard(session, filters)
     bm = bench_for(session)
 
@@ -557,7 +622,7 @@ def generate_plays(session, filters: dict, limit: int = 5) -> list[Play]:
         lambda: _play_aged_inventory(snap),
         lambda: _play_fni(session, filters, scorecard, bm),
         lambda: _play_velocity(scorecard, bm),
-        lambda: _play_category_momentum(session, filters, snap, bm),
+        lambda: _play_category_momentum(session, filters, snap, bm, projector),
     ):
         try:
             plays.extend(gen())
@@ -579,5 +644,14 @@ def generate_plays(session, filters: dict, limit: int = 5) -> list[Play]:
         k = p.store or p.title
         if k not in best_per_store:
             best_per_store[k] = p
-    ranked = sorted(best_per_store.values(), key=lambda p: p.rank_score, reverse=True)
-    return ranked[:limit]
+    ranked = sorted(best_per_store.values(), key=lambda p: p.rank_score, reverse=True)[:limit]
+
+    try:
+        history = _monthly_units(session, filters)
+        months = int(history["date"].nunique()) if not history.empty else 0
+        keys = pt.coverage_notes(has_stock=not snap.empty, scorecard=scorecard, history_months=months, plays_found=len(ranked),
+                              velocity_withheld=velocity_withheld(scorecard))
+    except Exception:  # noqa: BLE001 - notes are an extra; never lose the plays over them
+        log.warning("Coverage notes failed", exc_info=True)
+        keys = []
+    return ranked, [{"key": k, "text": pt.note(k)} for k in keys]

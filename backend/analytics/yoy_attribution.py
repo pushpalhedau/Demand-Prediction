@@ -29,14 +29,12 @@ every number and sentence recomputes.
 
 from __future__ import annotations
 
-from datetime import date
-
 import numpy as np
 import pandas as pd
 from sqlalchemy import func
 
 from backend.db.models import Dealer, Sale
-from backend.repositories._filters import apply_sale_filters
+from backend.repositories._filters import apply_sale_filters, trailing_year_windows
 
 # ── Statistical constants (not data) ─────────────────────────────────────────
 _SIGNIF_Z = 1.5          # |z| beyond which a YoY move is "outside normal variation"
@@ -67,17 +65,8 @@ SPECIFIC_LABEL = {
 # Windows & scope
 # ─────────────────────────────────────────────────────────────────────────────
 def resolve_windows(end_date) -> dict:
-    """Last 12 whole calendar months to `end_date`, and the 12 before that."""
-    end_ts = pd.Timestamp(end_date or date.today())
-    cur_end = (end_ts.replace(day=1) + pd.offsets.MonthEnd(0)).normalize()
-    cur_start = (end_ts.replace(day=1) - pd.DateOffset(months=11)).normalize()
-    prior_end = cur_start - pd.Timedelta(days=1)
-    prior_start = (cur_start - pd.DateOffset(years=1)).normalize()
-    return {
-        "cur": (cur_start.date(), cur_end.date()),
-        "prior": (prior_start.date(), prior_end.date()),
-        "cur_label": cur_end.strftime("%b %Y"),
-    }
+    """Last 12 whole calendar months to `end_date`, and the 12 before that (the one shared definition)."""
+    return trailing_year_windows(end_date)
 
 
 def _scope(filters: dict) -> dict:
@@ -91,13 +80,14 @@ def _period_frame(session, filters: dict, start, end) -> pd.DataFrame:
     One query; the caller aggregates to whatever dimension it needs."""
     q = session.query(
         Dealer.dealer_name.label("store"),
+        Dealer.dealer_id.label("store_id"),
         Sale.brand.label("brand"),
         Sale.vehicle_category.label("category"),
         func.coalesce(func.sum(Sale.units_sold), 0).label("units"),
         func.coalesce(func.sum(Sale.total_revenue_incl_tax), 0).label("revenue"),
     ).join(Dealer, Sale.dealer_id == Dealer.dealer_id)
     q = apply_sale_filters(q, {**_scope(filters), "start_date": start, "end_date": end})
-    q = q.group_by(Dealer.dealer_name, Sale.brand, Sale.vehicle_category)
+    q = q.group_by(Dealer.dealer_name, Dealer.dealer_id, Sale.brand, Sale.vehicle_category)
     df = pd.read_sql(q.statement, session.bind)
     for c in ("units", "revenue"):
         df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0.0)
@@ -167,6 +157,44 @@ def _bridge_core(session, filters: dict) -> dict | None:
     r["price_mix"] = price_rev
     r["volume"] = volume_rev
     return out
+
+
+STORY_FOLD_FRACTION = 0.0025   # a part smaller than this share of last year's revenue is folded into "other"
+
+
+def revenue_story(core: dict | None) -> dict:
+    """
+    Why revenue moved, as the Monthly Plan tells it: last 12 months against the 12 before, split into parts that add up exactly to
+    the change. Money in or out by cause: selling more or fewer cars, higher or lower prices and mix, more or fewer selling days,
+    stores opened or closed. Parts too small to matter are folded into "other" so the list stays readable and still adds up.
+    """
+    if core is None:
+        return {"status": "no_prior_year"}
+    m = core["revenue"]
+    start, end = float(m["start"]), float(m["end"])
+    if start <= 0:
+        return {"status": "no_prior_year"}
+    if not core["comparable"]:
+        return {"status": "not_comparable"}
+    raw = {"volume": m["volume"], "price_mix": m["price_mix"], "selling_days": m["selling_days"], "network": m["network"]}
+    parts, other = [], 0.0
+    for key, amount in raw.items():
+        amount = float(amount)
+        if abs(amount) < STORY_FOLD_FRACTION * start:
+            other += amount
+        else:
+            parts.append({"key": key, "amount": amount})
+    parts.sort(key=lambda p: -abs(p["amount"]))
+    if other:
+        parts.append({"key": "other", "amount": other})
+    window_end = core["windows"]["cur"][1]
+    return {"status": "ok", "start": start, "end": end, "delta": end - start, "delta_pct": (end / start - 1) * 100,
+            "parts": parts, "window_end": window_end.isoformat() if hasattr(window_end, "isoformat") else str(window_end),
+            "opened": list(core["opened"]), "closed": list(core["closed"])}
+
+
+def revenue_story_for(session, filters: dict) -> dict:
+    return revenue_story(_bridge_core(session, filters))
 
 
 def build_bridge(session, filters: dict, measure: str) -> dict | None:
@@ -327,6 +355,8 @@ def driver_split(session, filters: dict, dimension: str, measure: str) -> pd.Dat
     df = pd.DataFrame(rows)
     if df.empty:
         return df
+    df["brand"] = df["name"] if dim == "brand" else df["name"].map(brand_of)
+    df["store_id"] = df["name"].map({**pri.groupby("store")["store_id"].first().to_dict(), **cur.groupby("store")["store_id"].first().to_dict()}) if dim == "store" else None
     df["own_dev_pct"] = np.where(df["base"] > 0, df["specific"] / df["base"] * 100.0, np.nan)
 
     sig = _significance(session, filters, dimension, df)
@@ -407,55 +437,40 @@ def _significance(session, filters: dict, dimension: str, split: pd.DataFrame) -
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Narration: one dynamic sentence per notable mover
+# Where to look: who is behind or ahead of the group, in money
 # ─────────────────────────────────────────────────────────────────────────────
-def movement_sentences(split: pd.DataFrame, dimension: str, measure: str,
-                       fmt, limit: int = 3) -> list[str]:
+WATCH_MIN_DEV_PCT = 3.0     # an entity must be at least this far (in % of its own base) from the group's pace to be worth a card
+WATCH_BEHIND, WATCH_AHEAD = 3, 2
+
+
+def watch_cards(split: pd.DataFrame | None, *, behind: int = WATCH_BEHIND, ahead: int = WATCH_AHEAD) -> list[dict]:
+    """
+    The few entities worth a look: the ones furthest behind the group's pace (by the amount they are short) and the ones furthest
+    ahead. Only entities that traded in both years count, and only ones more than WATCH_MIN_DEV_PCT from the group's pace, so
+    ordinary noise gets no card. `gap` is the entity's own part of its change (`specific`): what it did beyond what growing with the
+    group would have given it, in units or revenue. `sibling_dev_pct` (stores only) says how the other stores of its franchise
+    moved against the group, which separates "this franchise is soft" from "this store is".
+    """
     if split is None or split.empty:
         return []
-    unit = "units" if measure == "units" else "revenue"
-    sig = split[split["significant"]] if split["significant"].any() else split
-    sig = sig.reindex(sig["total"].abs().sort_values(ascending=False).index)
+    cont = split[(split["kind"] == "continuing") & (split["base"] > 0)]
+    if cont.empty:
+        return []
+    group_pct = float(cont["structural"].sum() / cont["base"].sum() * 100.0)
 
-    out = []
-    for _, r in sig.head(limit).iterrows():
-        if r["kind"] == "new":
-            out.append(f"**{r['name']}** is new to the group this year: "
-                       f"{fmt(abs(r['cur']))} {unit}.")
-            continue
-        if r["kind"] == "gone":
-            out.append(f"**{r['name']}** did not trade this year "
-                       f"(was {fmt(abs(r['base']))} {unit}).")
-            continue
-        spec, struct = r["specific"], r["structural"]
-        direction = "ahead of" if r["total"] >= 0 else "behind"
-        s = f"**{r['name']}** is {fmt(abs(r['total']))} {unit} {direction} last year"
+    def card(kind: str, r) -> dict:
+        sibling = r.get("sibling")
+        brand = r.get("brand")
+        store_id = r.get("store_id")
+        return {
+            "kind": kind, "name": str(r["name"]), "brand": None if brand is None or pd.isna(brand) else str(brand),
+            "store_id": None if store_id is None or pd.isna(store_id) else str(store_id),
+            "base": float(r["base"]), "cur": float(r["cur"]), "total_pct": float((r["cur"] / r["base"] - 1) * 100.0),
+            "group_pct": group_pct, "gap": float(r["specific"]), "own_dev_pct": float(r["own_dev_pct"]),
+            "significant": bool(r["significant"]),
+            "sibling_dev_pct": None if sibling is None or pd.isna(sibling) else float(sibling),
+        }
 
-        if abs(spec) < max(1.0, 0.20 * abs(struct)):
-            out.append(s + f", moving with the group ({_signed(struct, fmt)}), nothing unusual.")
-            continue
-
-        pace = "should have been about " + _signed(struct, fmt)
-        label = SPECIFIC_LABEL.get(dimension, "entity-specific").lower()
-        s += (f". At the group's pace it {pace}; the {_signed(spec, fmt)} beyond that is {label}")
-
-        sib = r.get("sibling", np.nan)
-        if dimension == "store":
-            marque = r["name"].split(" of ")[0]
-            if np.isfinite(sib):
-                same_way = (sib < 0) == (spec < 0) and abs(sib) >= 1.5
-                if same_way:
-                    s += (f", but the group's other {marque} rooftops moved the same way "
-                          f"({sib:+.0f}% vs the group), so treat it as the franchise, not the store")
-                else:
-                    s += (f", and the group's other {marque} rooftops did not ({sib:+.0f}% vs the group), "
-                          f"so this is the rooftop")
-            else:
-                s += (f", the group runs no other {marque} rooftop, so the franchise cycle and the "
-                      f"store can't be separated from this data alone")
-        out.append(s + ".")
-    return out
-
-
-def _signed(v, fmt) -> str:
-    return ("+" if v >= 0 else "−") + fmt(abs(v))
+    lag = cont[cont["own_dev_pct"] <= -WATCH_MIN_DEV_PCT].sort_values("specific").head(behind)
+    lead = cont[cont["own_dev_pct"] >= WATCH_MIN_DEV_PCT].sort_values("specific", ascending=False).head(ahead)
+    return [card("behind", r) for _, r in lag.iterrows()] + [card("ahead", r) for _, r in lead.iterrows()]

@@ -11,7 +11,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from backend.analytics import freshness
 from backend.analytics.what_if import LOAN_MONTHS, net_response_pct
+from backend.core.config import get_settings
+from backend.core.request_context import require_tenant_id
+from backend.ml import champion as champ
+from backend.ml import champion_store
 from backend.ml.demand_forecast import get_external_factor_stats, train_prophet_model
 
 CONFIDENCE_LEVEL = 0.80
@@ -52,11 +57,88 @@ def _window(hist: pd.DataFrame, horizon_months: int) -> tuple[pd.Timestamp, pd.T
     return start, start + pd.DateOffset(months=horizon_months) - pd.Timedelta(days=1)
 
 
+# Request-time champion uses only the fast baselines: a Prophet backtest means dozens of model fits per request.
+# Prophet challengers belong in a background job (see ENHANCEMENTS.md), not here.
+_REQUEST_MODELS = champ.FAST_CANDIDATES
+
+
+def champion_block(monthly: pd.Series, horizon_months: int, current_expected: float, current_window_start: pd.Timestamp,
+                   stored: champion_store.Stored | None = None) -> dict:
+    """
+    The measured-accuracy forecast shown beside the current model: champion pick, calibrated range, accuracy statement
+    and how far apart the two forecasts are. `monthly` holds only fully booked months.
+    """
+    try:
+        # A stored result (Prophet challengers included) is used only while it still matches the data; it already holds
+        # the next 12 months, so reading it costs nothing.
+        result = stored.result if stored is not None else champ.select_champion(monthly, models=_REQUEST_MODELS)
+        accuracy = champ.accuracy_statement(result)
+        if result.champion is None:
+            return {"accuracy": accuracy, "method": None, "forecast": [], "total": None, "vs_current": None}
+        fc = stored.forecast.iloc[:horizon_months] if stored is not None else champ.predict(monthly, result, horizon=horizon_months)
+    except Exception:  # noqa: BLE001 - an extra panel must never take the forecast down with it
+        return {"accuracy": {"status": "unavailable"}, "method": None, "forecast": [], "total": None, "vs_current": None}
+
+    total_expected = float(fc["expected"].sum())
+    quarter = champ.quarter_range(fc, result) if horizon_months == champ.HORIZON else None
+    diff = (current_expected / total_expected - 1) * 100 if total_expected > 0 else None
+    return {
+        "accuracy": accuracy,
+        "method": result.champion,
+        "aligned": bool(fc.index[0] == current_window_start),
+        "forecast": [{"x": d, "expected": float(r.expected), "low": None if pd.isna(r.low) else float(r.low),
+                      "high": None if pd.isna(r.high) else float(r.high)} for d, r in fc.iterrows()],
+        "total": quarter or {"expected": total_expected, "low": None, "high": None, "level_pct": None},
+        "vs_current": {"champion_expected": total_expected, "current_expected": current_expected, "current_vs_champion_pct": diff},
+    }
+
+
+def _track_record(block: dict, target: str, booked_monthly: pd.Series, *, scoped: bool) -> dict | None:
+    """
+    Log this forecast, score earlier ones that have since been fully booked, and report the track record with an explicit
+    status: "on" (recording; figures included), "off" (FORECAST_LOG=0) or "unavailable" (the forecast_log table does not
+    exist yet, or storage failed). Group-level only (None for filtered views). Best effort: never touches the forecast.
+    """
+    if not scoped:
+        return None
+    if not get_settings().forecast_log:
+        return {"status": "off"}
+    if not (block.get("forecast") and block.get("method")):
+        return None
+    try:
+        from backend.repositories import forecast_log as log_repo
+
+        if not log_repo.available():
+            return {"status": "unavailable"}
+        total = block.get("total") or {}
+        rows = [{"month": f["x"], "horizon": i + 1, "expected": f["expected"], "low": f["low"], "high": f["high"]}
+                for i, f in enumerate(block["forecast"])]
+        log_repo.record(scope="group", target=target, method=block["method"], origin_month=booked_monthly.index[-1],
+                        level_pct=total.get("level_pct"), rows=rows)
+        log_repo.score(scope="group", target=target, booked_monthly=booked_monthly)
+        return {"status": "on", **log_repo.track(scope="group", target=target)}
+    except Exception:  # noqa: BLE001 - e.g. a storage problem
+        return {"status": "unavailable"}
+
+
+def use_champion_headline(horizon_months: int, what_if_active: bool, block: dict) -> bool:
+    """
+    The measured-accuracy forecast becomes the headline only where it is validated and complete: a measured account,
+    the next-quarter view (the horizon its range is calibrated for) and no what-if (which only the current model
+    understands). Everywhere else the current model stays the headline and the page says which one it is.
+    """
+    total = block.get("total") or {}
+    return bool(horizon_months == champ.HORIZON and not what_if_active and block.get("aligned")
+                and block.get("accuracy", {}).get("status") == "measured"
+                and total.get("low") is not None and total.get("high") is not None)
+
+
 def build(*, filters: dict, target: str, horizon_months: int, brand: str | None, overrides: dict | None,
           average_loan: float) -> dict:
     region, category, fuel = filters.get("region"), filters.get("vehicle_category"), filters.get("fuel_type")
+    store = filters.get("store")
     result, error = train_prophet_model(
-        category=category, region=region, fuel_type=fuel, brand=brand, target=target,
+        category=category, region=region, fuel_type=fuel, brand=brand, dealer_id=store, target=target,
         horizon_days=horizon_months * 31 + 15, interval_width=CONFIDENCE_LEVEL, use_sentiment=False,
         market_overrides=None,
     )
@@ -103,8 +185,9 @@ def build(*, filters: dict, target: str, horizon_months: int, brand: str | None,
     run_rate = expected / horizon_months
     run_rate_delta = (run_rate / trailing - 1) * 100 if trailing > 0 else None
 
-    history = hist.set_index("ds")["actual"].resample("MS").sum()
-    history = history[history.index < start].tail(13)
+    booked_monthly = champion_store.complete_months(hist.set_index("ds")["actual"])
+    booked_monthly = booked_monthly[booked_monthly.index < start]
+    history = booked_monthly.tail(13)
 
     seasonality: dict = {"monthly": None, "weekly": None}
     if "yearly" in fc.columns:
@@ -114,16 +197,45 @@ def build(*, filters: dict, target: str, horizon_months: int, brand: str | None,
         by_day = fc.groupby(fc["ds"].dt.dayofweek)["weekly"].mean()
         seasonality["weekly"] = [{"day": d, "effect": float(by_day.get(d, 0.0))} for d in range(7)]
 
+    what_if_active = bool(overrides) and abs(net_pct) >= 0.1
+    stored = None
+    if not (region or category or fuel or brand or store):     # precomputed results exist for the whole group only
+        try:
+            stored = champion_store.lookup(require_tenant_id(), target, booked_monthly)
+        except Exception:  # noqa: BLE001 - no tenant scope or any storage problem: use the fast path
+            stored = None
+    block = champion_block(booked_monthly, horizon_months, expected, start, stored)
+    block["precomputed"] = stored is not None
+    block["track_record"] = _track_record(block, target, booked_monthly, scoped=not (region or category or fuel or brand or store))
+    headline = {"expected": expected, "low": low, "high": high, "yoy_pct": yoy, "run_rate": run_rate,
+                "run_rate_delta_pct": run_rate_delta, "confidence_pct": int(CONFIDENCE_LEVEL * 100)}
+    rows = [{"x": d, "expected": float(r.expected), "low": float(r.low), "high": float(r.high)} for d, r in window.iterrows()]
+    current_model = {"expected": expected, "low": low, "high": high}
+    source = "current"
+    if use_champion_headline(horizon_months, what_if_active, block):
+        total = block["total"]
+        c_expected = float(total["expected"])
+        c_yoy = (c_expected / float(year_ago) - 1) * 100 if year_ago > 0 else None
+        c_rate = c_expected / horizon_months
+        headline = {"expected": c_expected, "low": float(total["low"]), "high": float(total["high"]), "yoy_pct": c_yoy,
+                    "run_rate": c_rate, "run_rate_delta_pct": (c_rate / trailing - 1) * 100 if trailing > 0 else None,
+                    "confidence_pct": int(total["level_pct"])}
+        rows = [{"x": r["x"], "expected": r["expected"], "low": r["low"], "high": r["high"]} for r in block["forecast"]]
+        source = "champion"
+
     return {
         "status": "ok",
         "target": target,
         "horizon_months": horizon_months,
         "window": {"start": start, "end": end},
-        "headline": {"expected": expected, "low": low, "high": high, "yoy_pct": yoy, "run_rate": run_rate,
-                     "run_rate_delta_pct": run_rate_delta, "confidence_pct": int(CONFIDENCE_LEVEL * 100)},
+        "headline": headline,
+        "headline_source": source,
+        "freshness": {**(freshness.data_age(hist["ds"].max()) or {}),
+                      "past_months": freshness.months_already_over([r["x"] for r in rows])},
+        "current_model": current_model,
         "history": [{"x": d, "y": float(v)} for d, v in history.items()],
-        "forecast": [{"x": d, "expected": float(r.expected), "low": float(r.low), "high": float(r.high)}
-                     for d, r in window.iterrows()],
+        "forecast": rows,
+        "champion": block,
         "busiest_month": int(window["expected"].idxmax().month),
         "seasonality": seasonality,
         "what_if": {

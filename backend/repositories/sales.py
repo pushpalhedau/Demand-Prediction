@@ -6,7 +6,7 @@ from sqlalchemy import case, desc, func
 from sqlalchemy.orm import Session
 
 from backend.db.models import Customer, Dealer, Inventory, Sale
-from backend.repositories._filters import apply_dealer_scope, apply_sale_filters, shift_years
+from backend.repositories._filters import apply_dealer_scope, apply_sale_filters, shift_years, trailing_year_windows
 
 
 def _period_aggregates(session: Session, filters: dict) -> dict:
@@ -33,6 +33,28 @@ def _period_aggregates(session: Session, filters: dict) -> dict:
     }
 
 
+LONG_WINDOW_DAYS = 366
+
+
+def kpi_windows(filters: dict | None) -> dict:
+    """
+    Which period the headline KPIs describe and which they are compared with.
+
+    A window of a year or less is compared with the same dates a year earlier. A longer window (the default is ALL history) is
+    NOT: shifting a 7-year window back by one year gives an almost identical period, so the "change" is just last year's sales as
+    a share of everything before it. For a long window the KPIs therefore describe the last 12 months against the 12 before,
+    the same definition the Monthly Plan uses.
+    """
+    f = filters or {}
+    start, end = f.get("start_date"), f.get("end_date")
+    if not (start and end):
+        return {"basis": "selected_period", "cur": None, "prior": None}
+    if (pd.Timestamp(end) - pd.Timestamp(start)).days > LONG_WINDOW_DAYS:
+        w = trailing_year_windows(end)
+        return {"basis": "last_12_months", "cur": w["cur"], "prior": w["prior"]}
+    return {"basis": "selected_period", "cur": (start, end), "prior": (shift_years(start, 1), shift_years(end, 1))}
+
+
 def get_executive_kpis(session: Session, filters: dict = None) -> dict:
     """
     Core KPIs for the dealer-group Executive Overview.
@@ -43,7 +65,9 @@ def get_executive_kpis(session: Session, filters: dict = None) -> dict:
     own sales targets, and how much of the business is financed vs. cash.
     """
     filters = filters or {}
-    cur = _period_aggregates(session, filters)
+    w = kpi_windows(filters)
+    scoped = {**filters, "start_date": w["cur"][0], "end_date": w["cur"][1]} if w["cur"] else filters
+    cur = _period_aggregates(session, scoped)
 
     total_sales = cur["units"]
     total_revenue = cur["revenue"]
@@ -55,12 +79,8 @@ def get_executive_kpis(session: Session, filters: dict = None) -> dict:
     avg_discount_delta = avg_lead_close_delta = None
     finance_lease_penetration_delta = None
 
-    if filters.get("start_date") and filters.get("end_date"):
-        prior = _period_aggregates(session, {
-            **filters,
-            "start_date": shift_years(filters["start_date"], 1),
-            "end_date": shift_years(filters["end_date"], 1),
-        })
+    if w["prior"]:
+        prior = _period_aggregates(session, {**filters, "start_date": w["prior"][0], "end_date": w["prior"][1]})
         if prior["units"] > 0:
             total_sales_delta = (total_sales - prior["units"]) / prior["units"] * 100
         if prior["revenue"] > 0:
@@ -77,7 +97,7 @@ def get_executive_kpis(session: Session, filters: dict = None) -> dict:
 
     # Top-selling vehicle category in the window
     cat_query = apply_sale_filters(
-        session.query(Sale.vehicle_category, func.sum(Sale.units_sold).label("cnt")), filters
+        session.query(Sale.vehicle_category, func.sum(Sale.units_sold).label("cnt")), scoped
     )
     top_cat_res = cat_query.group_by(Sale.vehicle_category).order_by(desc("cnt")).first()
     top_cat = top_cat_res[0] if top_cat_res else "N/A"
@@ -98,6 +118,8 @@ def get_executive_kpis(session: Session, filters: dict = None) -> dict:
         "avg_discount_delta": avg_discount_delta,
         "avg_lead_close_delta": avg_lead_close_delta,
         "top_vehicle_category": top_cat,
+        "window": {"basis": w["basis"], "start": w["cur"][0].isoformat() if w["cur"] else None,
+                   "end": w["cur"][1].isoformat() if w["cur"] else None},
         "total_customers": cust_count,
         "inventory_stockout": inv_stockout,
         "inventory_reorder": inv_reorder,

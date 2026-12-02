@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ForecastClosing } from "./champion-panel";
 import { ApiError, api } from "@/lib/api";
 import { useFilters } from "@/lib/filters";
 import { dayName, formatMonth, monthName } from "@/lib/format";
@@ -199,7 +200,6 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
   const word = isUnits ? t("cmp.word.units") : t("cmp.word.revenue");
   const value = (v: number) => (isUnits ? fmt.compact(v) : fmt.money(v));
   const exact = (v: number) => (isUnits ? fmt.num(v) : fmt.money(v, false));
-  const busiest = d.busiest_month ? fullMonth(d.busiest_month, lang) : null;
   const scenarioName: Record<Scenario, string> = { low: t("fc.conservative"), expected: t("fc.expected"), high: t("fc.optimistic") };
 
   // The backend states the year-on-year and run-rate figures for the expected case; re-base them on the chosen scenario.
@@ -242,7 +242,10 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
 
       <div className="grid gap-5 lg:grid-cols-[5fr_8fr]">
         <div className="flex flex-col justify-between gap-6 rounded-2xl bg-[oklch(0.78_0.12_240)] p-6 text-white shadow-xs">
-          <p className="text-sm font-medium">{t("fc.kpi.scenario", { scenario: scenarioName[scenario], word, n: horizon })}</p>
+          <div className="space-y-1">
+            <p className="text-sm font-medium">{t("fc.kpi.scenario", { scenario: scenarioName[scenario], word, n: horizon })}</p>
+            <p className="text-xs opacity-80">{t(d.headline_source === "champion" ? "fc.src.champion" : "fc.src.current")}</p>
+          </div>
           <div className="flex items-end justify-between gap-3">
             <div className="space-y-3">
               <p className="font-heading tabular text-4xl leading-none font-semibold tracking-[-0.02em]">{value(pick)}</p>
@@ -325,7 +328,7 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
                       />
                     )}
                     <Line dataKey="actual" stroke="var(--color-actual)" strokeWidth={2} dot={{ r: 2.5 }} connectNulls />
-                    <Line dataKey="prediction" stroke="var(--brand-to)" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" dot={{ r: 2.5, fill: "var(--brand-to)", strokeWidth: 0 }} connectNulls />
+                    <Line dataKey="prediction" stroke="var(--brand-to)" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" dot={{ r: 2.5, fill: "var(--brand-to)", strokeWidth: 0 }} connectNulls isAnimationActive={false} />
                     {chart.last && <ReferenceDot x={chart.last.x} y={chart.last.y} r={4} fill="var(--card)" stroke="var(--chart-1)" strokeWidth={1.5} ifOverflow="visible" />}
                   </ComposedChart>
                 </ChartContainer>
@@ -367,34 +370,7 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
         )}
       </div>
 
-      <section className="bg-card rounded-2xl border p-5 shadow-xs">
-        <h2 className="font-heading mb-4 text-[15px] font-semibold">{t("fc.plan.tag")}</h2>
-        <div className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3 gap-y-5">
-          <span className="font-heading tabular text-muted-foreground/60 pt-0.5 text-sm font-semibold">01</span>
-          <div className="min-w-0 space-y-2">
-            <p className="text-primary flex items-center gap-2 text-[11px] font-semibold tracking-[0.08em] uppercase">
-              <span className="bg-primary size-1.5 rounded-full" aria-hidden />
-              {t("fc.plan.tag")}
-            </p>
-            <h3 className="font-heading text-[17px] leading-snug font-semibold">{t(isUnits ? "fc.plan.title.units" : "fc.plan.title.revenue", { total: value(pick), n: horizon })}</h3>
-          </div>
-          <div className="col-start-2 grid gap-4 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
-            <PlanStat label={scenarioName[scenario]} value={value(pick)} sub={period} />
-            {yoy !== null && lastYear !== null && <PlanStat label={t("fc.plan.vs_ly")} value={fmt.pct(yoy, 0, true)} sub={t("fc.plan.ly", { v: value(lastYear) })} />}
-            {busiest && <PlanStat label={t("fc.plan.busiest_month")} value={busiest} sub={t("fc.plan.weight")} />}
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function PlanStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="space-y-1">
-      <p className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">{label}</p>
-      <p className="font-heading tabular text-xl font-semibold">{value}</p>
-      {sub && <p className="text-muted-foreground text-xs">{sub}</p>}
+      <ForecastClosing />
     </div>
   );
 }

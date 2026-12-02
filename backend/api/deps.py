@@ -61,6 +61,7 @@ def dashboard_filters(
     brand: Annotated[str | None, Query(max_length=120)] = None,
     vehicle_category: Annotated[str | None, Query(max_length=120)] = None,
     fuel_type: Annotated[str | None, Query(max_length=120)] = None,
+    store: Annotated[str | None, Query(max_length=120)] = None,
 ) -> dict:
     """The global filters as the services expect them. Dates default to the tenant's whole sales history."""
     caps = workspace.get_capabilities()
@@ -72,6 +73,7 @@ def dashboard_filters(
         "brand": brand or None,
         "vehicle_category": vehicle_category or None,
         "fuel_type": fuel_type or None,
+        "store": store or None,          # one rooftop (its dealer id): a store's own page reads every figure for this scope
     }
 
 

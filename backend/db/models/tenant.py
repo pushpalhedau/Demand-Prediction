@@ -3,9 +3,12 @@ import uuid
 
 from sqlalchemy import (
     Column,
+    Date,
     DateTime,
     Float,
+    Integer,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
@@ -56,3 +59,29 @@ class IngestJob(Base):
     created_at = Column(DateTime, nullable=False, default=utcnow)
     started_at = Column(DateTime, nullable=True)
     finished_at = Column(DateTime, nullable=True)
+
+
+class ForecastLog(Base):
+    """
+    One row per forecast month the forecast page produced (when FORECAST_LOG is on): what was predicted, from which
+    last-booked month, and later what actually happened. This is the Track step's foundation: it turns "the forecast
+    says X" into "past forecasts landed inside their range N% of the time".
+    """
+    __tablename__ = "forecast_log"
+    __table_args__ = (UniqueConstraint("tenant_id", "scope", "target", "origin_month", "target_month", name="uq_forecast_log_point"),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = tenant_col()
+    scope = Column(Text, nullable=False, default="group")        # whole group today; room for brand/store later
+    target = Column(Text, nullable=False)                        # units_sold | total_revenue_incl_tax
+    method = Column(Text, nullable=False)                        # which model made it
+    origin_month = Column(Date, nullable=False)                  # last fully booked month the model saw
+    target_month = Column(Date, nullable=False)                  # the month being forecast
+    horizon = Column(Integer, nullable=False)                    # months ahead (1 = the month after origin)
+    expected = Column(Float, nullable=False)
+    low = Column(Float, nullable=True)
+    high = Column(Float, nullable=True)
+    level_pct = Column(Integer, nullable=True)
+    actual = Column(Float, nullable=True)                        # filled in once the month is fully booked
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+    scored_at = Column(DateTime, nullable=True)

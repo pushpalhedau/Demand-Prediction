@@ -22,6 +22,7 @@ DEV_ADMIN_DB_URL = "postgresql+psycopg2://predictax_owner:predictax_owner_dev@lo
 DEV_JWT_SECRET = "predictax-dev-jwt-secret-change-me-0123456789abcdef"  # noqa: S105 - marker used to reject it in production
 _DEV_PASSWORD_MARKERS = ("_dev@", "_dev:", "changeme", "change-me")
 _TRUE = {"1", "true", "yes", "on"}
+_FALSE = {"0", "false", "no", "off"}
 
 
 def _env(name: str, default: str = "") -> str:
@@ -57,6 +58,7 @@ class Settings:
     xai_api_key: str
     grok_model: str
     allow_paid_sentiment: bool
+    forecast_log: bool          # ON by default; record forecasts and score them later (needs the forecast_log table)
 
     @property
     def is_production(self) -> bool:
@@ -118,4 +120,5 @@ def get_settings() -> Settings:
         xai_api_key=_env("XAI_API_KEY"),
         grok_model=_env("GROK_MODEL", "grok-3-mini"),
         allow_paid_sentiment=_flag("ALLOW_PAID_SENTIMENT"),
+        forecast_log=_env("FORECAST_LOG").lower() not in _FALSE,      # ON unless explicitly FORECAST_LOG=0
     )

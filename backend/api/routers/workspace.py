@@ -11,7 +11,7 @@ from backend.services import workspace
 
 router = APIRouter(tags=["workspace"])
 
-TABS = ("tab.overview", "tab.forecasting", "tab.comparison", "tab.regional", "tab.customers", "tab.inventory",
+TABS = ("tab.plan", "tab.overview", "tab.forecasting", "tab.comparison", "tab.regional", "tab.customers", "tab.inventory",
         "tab.sentiment")
 
 

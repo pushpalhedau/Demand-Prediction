@@ -10,7 +10,9 @@ TENANT_EXPR = "NULLIF(current_setting('app.current_tenant_id', true), '')::uuid"
 
 
 TENANT_CONFIG_KEYS = ("currency", "currency_symbol", "symbol_position", "language",
-                      "region_label", "country", "country_name", "news_hl", "news_gl")
+                      "region_label", "country", "country_name", "news_hl", "news_gl",
+                      # stock-plan assumptions a dealer can replace with their own figures (numbers stored as text)
+                      "floorplan_apr_pct", "target_days_supply", "gross_margin_pct")
 
 
 def _app_role() -> str:
