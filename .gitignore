@@ -48,3 +48,17 @@ models-cloud/
 data/uploads-cloud/
 /data/uploads-local/
 /models-local/
+
+# Local docs, presentations, video output, stray files
+docs/PredictaX-Architecture*.docx
+docs/PredictaX-Platform-Overview-and-Features.*
+docs/PredictaX-Product-Walkthrough-Script.md
+docs/predictax-*.png
+inegration-docs/
+presentation/
+presentation-v2/SCRIPT.md
+brag-output/
+brag-walkthrough-prompt.md
+/cj
+/cj2
+/cj3
