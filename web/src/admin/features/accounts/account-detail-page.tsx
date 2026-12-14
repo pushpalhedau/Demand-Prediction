@@ -69,7 +69,7 @@ export function AccountDetailPage({ slug }: { slug: string }) {
           <LoginsTab slug={account.slug} />
         </TabsContent>
         <TabsContent value="settings" className="pt-6">
-          <SettingsTab slug={account.slug} config={account.config} />
+          <SettingsTab key={account.plan} slug={account.slug} config={account.config} plan={account.plan} />
         </TabsContent>
         <TabsContent value="access" className="pt-6">
           <AccessTab account={account} />

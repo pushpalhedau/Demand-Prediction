@@ -22,7 +22,7 @@ from backend.db.session import session_scope
 from backend.tenancy import audit
 
 __all__ = ["AuthError", "CustomerSession", "Identity", "Operator", "OperatorSession", "SignedIn", "auth_configured",
-           "customer_from_access_token", "load_active_tenant", "operator_from_access_token", "refresh_customer",
+           "customer_from_access_token", "forget_tenant", "load_active_tenant", "operator_from_access_token", "refresh_customer",
            "refresh_operator", "sign_in", "sign_in_customer", "sign_in_operator", "tenant_is_active"]
 
 
@@ -53,6 +53,16 @@ def auth_configured() -> bool:
     return auth_client.is_configured()
 
 
+def _tenant_config(tenant: Tenant) -> dict:
+    """The tenant's settings as the request sees them, with its plan (a column the account cannot write) added."""
+    return {**(tenant.config or {}), "plan": "standard" if getattr(tenant, "plan", None) == "standard" else "pro"}
+
+
+def forget_tenant(tenant_id) -> None:
+    """Drop the remembered lookup so a plan or status change shows on the next request, not a minute later."""
+    _tenant_seen.pop(tenant_id, None)
+
+
 def load_active_tenant(tenant_id) -> Tenant:
     with tenant_context(tenant_id), session_scope() as db:
         tenant = db.query(Tenant).filter(Tenant.id == tenant_id).one_or_none()
@@ -76,7 +86,7 @@ def tenant_is_active(tenant_id) -> bool:
 def _customer_session_from(tokens: dict, claims: dict) -> CustomerSession:
     identity = auth_client.identity_from_claims(claims)
     tenant = load_active_tenant(identity.tenant_id)
-    return CustomerSession(identity, tenant.name, dict(tenant.config or {}), tokens.get("refresh_token"),
+    return CustomerSession(identity, tenant.name, _tenant_config(tenant), tokens.get("refresh_token"),
                            int(claims["exp"]), tokens["access_token"])
 
 
@@ -124,7 +134,7 @@ def customer_from_access_token(access_token: str) -> CustomerSession:
         except AuthError:
             _tenant_seen.pop(identity.tenant_id, None)
             raise
-        hit = (now, tenant.name, dict(tenant.config or {}))
+        hit = (now, tenant.name, _tenant_config(tenant))
         _tenant_seen[identity.tenant_id] = hit
     return CustomerSession(identity, hit[1], hit[2], None, int(claims["exp"]))
 

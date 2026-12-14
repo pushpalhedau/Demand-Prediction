@@ -148,7 +148,7 @@ function LeadFormView({ form }: { form: LeadForm }) {
         </p>
       )}
       {form.status.weak && <p className="text-muted-foreground border-l-2 pl-3 text-sm">{t("cu.lead.weak")}</p>}
-      <Panel title={t("cu.lead.title")} description={t("cu.lead.caption")}>
+      <Panel title={t("cu.lead.title")}>
         <div className="space-y-6">
           {pick(
             t("cu.lead.store"),
@@ -222,7 +222,7 @@ function Result({ result, store, channel }: { result: LeadScore; store: string; 
           </div>
         </Panel>
 
-        <Panel title={t("cu.res.moving")} description={result.explainer_used === "shap" ? t("cu.res.shap") : t("cu.res.quick")}>
+        <Panel title={t("cu.res.moving")}>
           {explanations.length ? (
             <ChartContainer config={configEx} className="w-full" style={{ height: 40 * explanations.length + 30 }}>
               <BarChart data={explanations} layout="vertical" margin={{ left: 0, right: 16, top: 4 }}>

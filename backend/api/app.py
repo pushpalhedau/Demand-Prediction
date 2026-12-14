@@ -25,6 +25,7 @@ from backend.api.routers import (
     forecasting,
     inventory,
     overview,
+    pricing,
     regional,
     sentiment,
     workspace,
@@ -77,7 +78,7 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     for router in (auth.router, workspace.router, overview.router, regional.router, comparison.router,
-                   forecasting.router, customers.router, inventory.router, sentiment.router,
+                   forecasting.router, customers.router, inventory.router, pricing.router, sentiment.router,
                    admin_auth.router, admin_accounts.router, admin_audit.router, admin_imports.router):
         app.include_router(router, prefix="/api")
     return app

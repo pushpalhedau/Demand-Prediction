@@ -23,6 +23,22 @@ const KIND = {
   clear: { icon: PackageMinus, tone: "bg-destructive/10 text-destructive" },
 } as const;
 
+/**
+ * One sentence setting a stock decision beside the local market price of its model (US accounts with stored market data): where
+ * you sit against nearby dealers and, when stock should move, the price that clears it within the margin floor. Empty when there is
+ * no usable read, so a card never claims more than the data supports.
+ */
+function marketLine(a: StockAction, t: Translate, fmt: Formatter): string {
+  const m = a.market;
+  if (!m || !m.median || !m.our_price || m.confidence === "none" || m.reason === "not_comparable" || a.kind === "transfer") return "";
+  const gap = m.gap_pct ?? 0;
+  const common = { median: fmt.money(m.median, false), our: fmt.money(m.our_price, false), gap: fmt.pct(Math.abs(gap), 0), suggested: fmt.money(m.suggested_price, false) };
+  if (a.kind === "order") return gap < -3 ? t("ia.mkt.order_room", common) : "";
+  if (gap > 2 && m.action === "lower" && m.suggested_price) return t("ia.mkt.above", common);
+  if (gap < -3) return t("ia.mkt.below", common);
+  return t("ia.mkt.inline", common);
+}
+
 /** The sentences for one action, from its own figures, and the plain message a dealer can paste into an email or chat. */
 function describe(a: StockAction, t: Translate, fmt: Formatter): { title: string; detail: string; message: string; note: string } {
   const qty = fmt.num(a.qty);
@@ -35,7 +51,8 @@ function describe(a: StockAction, t: Translate, fmt: Formatter): { title: string
         on_hand: fmt.num(a.on_hand), inbound: fmt.num(a.inbound), demand: fmt.num(a.monthly_demand), lead: fmt.num(a.lead_days),
         stores: fmt.num(n), stores_word: t(n === 1 ? "inv.word.store" : "inv.word.stores"),
       });
-      return { title: t("ia.order.title", { qty, vehicle: a.vehicle }), detail: `${body} ${money}`, message: t("ia.msg.order", { qty, vehicle: a.vehicle, split }), note: split };
+      const mkt = marketLine(a, t, fmt);
+      return { title: t("ia.order.title", { qty, vehicle: a.vehicle }), detail: `${body} ${money}${mkt ? ` ${mkt}` : ""}`, message: t("ia.msg.order", { qty, vehicle: a.vehicle, split }), note: split };
     }
     case "transfer": {
       const common = { to: a.to_dealer ?? "", to_on: fmt.num(a.to_on_hand), to_demand: fmt.num(a.to_monthly_demand), to_days: fmt.num(a.to_days_supply), from: a.from_dealer ?? "", from_on: fmt.num(a.from_on_hand) };
@@ -55,9 +72,10 @@ function describe(a: StockAction, t: Translate, fmt: Formatter): { title: string
       const detail = a.not_selling
         ? t("ia.defer.detail_idle", { on_hand: fmt.num(a.on_hand), capital: fmt.money(a.capital_avoided) })
         : t("ia.defer.detail", { on_hand: fmt.num(a.on_hand), days: fmt.num(days), capital: fmt.money(a.capital_avoided) });
+      const mkt = marketLine(a, t, fmt);
       return {
         title: t("ia.defer.title", { qty, vehicle: a.vehicle }),
-        detail,
+        detail: mkt ? `${detail} ${mkt}` : detail,
         message: a.not_selling ? t("ia.msg.defer_idle", { qty, vehicle: a.vehicle }) : t("ia.msg.defer", { qty, vehicle: a.vehicle, days: fmt.num(days) }),
         note: fmt.money(a.capital_avoided),
       };
@@ -67,9 +85,10 @@ function describe(a: StockAction, t: Translate, fmt: Formatter): { title: string
         ? t("ia.clear.detail_idle", { qty, capital: fmt.money(a.capital_tied), carry: fmt.money(a.carry_per_month) })
         : t("ia.clear.detail", { on_hand: fmt.num(a.on_hand), demand: fmt.num(a.monthly_demand), qty, capital: fmt.money(a.capital_tied), carry: fmt.money(a.carry_per_month) });
       const aged = a.aged_units > 0 ? ` ${t("ia.clear.aged", { aged: fmt.num(a.aged_units), on_hand: fmt.num(a.on_hand) })}` : "";
+      const mkt = marketLine(a, t, fmt);
       return {
         title: t("ia.clear.title", { qty, vehicle: a.vehicle }),
-        detail: `${body}${aged}`,
+        detail: `${body}${aged}${mkt ? ` ${mkt}` : ""}`,
         message: t("ia.msg.clear", { qty, vehicle: a.vehicle, capital: fmt.money(a.capital_tied) }),
         note: fmt.money(a.capital_tied),
       };
@@ -148,7 +167,6 @@ function Queue({ plan }: { plan: StockPlan }) {
     <section className="bg-card space-y-4 rounded-2xl border p-5 shadow-xs" aria-label={t("ia.title")}>
       <div className="space-y-1">
         <h2 className="font-heading text-[17px] leading-tight font-semibold tracking-[-0.01em]">{t("ia.title")}</h2>
-        <p className="text-muted-foreground max-w-3xl text-sm leading-relaxed">{t("ia.sub")}</p>
       </div>
 
       {total === 0 ? (

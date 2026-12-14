@@ -1,11 +1,12 @@
 "use client";
 
+import { MarketPulse } from "@/features/sentiment/market-pulse";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartFrame } from "@/components/charts/chart-frame";
-import { bridge, joinSeries } from "@/components/charts/series";
+import { bridge, joinSeries, splitByYear } from "@/components/charts/series";
 import { valueTip } from "@/components/charts/tooltip";
 import { PanelSkeleton } from "@/components/data/chart-card";
 import { RichText } from "@/components/data/rich-text";
@@ -14,6 +15,7 @@ import { Sparkline } from "@/components/data/sparkline";
 import { EmptyState, ErrorState } from "@/components/data/states";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Label } from "@/components/ui/label";
@@ -27,7 +29,7 @@ import { dayName, formatMonth, monthName } from "@/lib/format";
 import { useDashboardQuery } from "@/lib/query";
 import { useFormat, useMe, usePresentation } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import type { ForecastOptions, ForecastReport, Lever } from "@/lib/types";
+import type { ForecastCheck, ForecastOptions, ForecastReport, Lever } from "@/lib/types";
 
 type Target = "units_sold" | "total_revenue_incl_tax";
 type Scenario = "low" | "expected" | "high";
@@ -85,6 +87,7 @@ export function ForecastingPage() {
 
   return (
     <div className="space-y-5">
+      <MarketPulse context="forecast" />
       <Collapsible defaultOpen={Object.keys(overrides).length > 0} className="bg-card rounded-2xl border p-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <PillSelect label={t("fc.forecast")} value={target} onValueChange={(v) => setTarget(v as Target)}>
@@ -166,7 +169,7 @@ export function ForecastingPage() {
       ) : report.isError ? (
         <ErrorState message={report.error.message} reference={report.error instanceof ApiError ? report.error.reference : undefined} />
       ) : ok ? (
-        <Result data={ok} target={target} horizon={horizon} scenario={scenario} onScenario={setScenario} />
+        <Result data={ok} target={target} horizon={horizon} scenario={scenario} onScenario={setScenario} brand={brand} />
       ) : (
         <EmptyState title={t(`fc.status.${report.data.status}`)}>{report.data.status === "no_data" ? t("fc.status.no_data_hint") : undefined}</EmptyState>
       )}
@@ -192,9 +195,18 @@ const fullDay = (day: number, lang: string) => new Date(2024, 0, 1 + day).toLoca
 
 const SCENARIOS: Scenario[] = ["low", "expected", "high"];
 
-function Result({ data: d, target, horizon, scenario, onScenario }: { data: ForecastReport; target: Target; horizon: number; scenario: Scenario; onScenario: (s: Scenario) => void }) {
+function Result({ data: d, target, horizon, scenario, onScenario, brand }: { data: ForecastReport; target: Target; horizon: number; scenario: Scenario; onScenario: (s: Scenario) => void; brand: string }) {
   const { t, lang } = usePresentation();
   const fmt = useFormat();
+  const { apiParams } = useFilters();
+  const [withNews, setWithNews] = useState(false);
+  // The news-aware model is a second training run, so it only runs once the box is ticked.
+  const news = useQuery<ForecastCheck>({
+    queryKey: ["fc-sentiment", apiParams, target, horizon, brand],
+    queryFn: () => api<ForecastCheck>("/api/sentiment/forecast-check", { method: "POST", params: { ...apiParams, ...(brand ? { brand } : {}) }, body: { target, horizon_days: horizon === 12 ? 365 : horizon * 30 } }),
+    enabled: withNews,
+    staleTime: 10 * 60_000,
+  });
   const isUnits = target === "units_sold";
   const h = d.headline!;
   const word = isUnits ? t("cmp.word.units") : t("cmp.word.revenue");
@@ -210,18 +222,40 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
   const runRate = pick / horizon;
   const runRateDelta = trailing ? (runRate / trailing - 1) * 100 : null;
 
+  const newsSeries = useMemo(() => {
+    if (!withNews || news.data?.status !== "ok" || !news.data.rows) return null;
+    const pts = news.data.rows.filter((r) => r.news_aware != null).map((r) => ({ x: String(r.x).slice(0, 10), y: r.news_aware as number }));
+    return pts.length ? pts : null;
+  }, [withNews, news.data]);
+
   const chart = useMemo(() => {
     if (!d.history || !d.forecast) return null;
     const history = d.history.map((p) => ({ x: p.x, y: p.y }));
     const last = history[history.length - 1];
+    const year = Number(last?.x.slice(0, 4));
+    const { prev, curr } = splitByYear(history, year);
     const series = (key: Scenario) => d.forecast!.map((f) => ({ x: f.x, y: f[key] }));
-    const rows = joinSeries({ actual: history, prediction: bridge(history, series(scenario)), expected: series("expected"), low: series("low"), high: series("high") });
+    const upTo = newsSeries && last ? newsSeries.filter((p) => p.x <= last.x) : [];
+    const ahead = newsSeries && last ? newsSeries.filter((p) => p.x > last.x) : [];
+    const rows = joinSeries({
+      prev,
+      curr,
+      prediction: bridge(history, series(scenario)),
+      expected: series("expected"),
+      low: series("low"),
+      high: series("high"),
+      sentiment: upTo,
+      sentimentAhead: bridge(upTo, ahead),
+    });
     return { rows, last, first: d.forecast[0], end: d.forecast[d.forecast.length - 1] };
-  }, [d, scenario]);
+  }, [d, scenario, newsSeries]);
 
   const config = {
-    actual: { label: t("fc.booked"), color: "var(--chart-1)" },
-    prediction: { label: scenarioName[scenario], color: "var(--brand-to)" },
+    prev: { label: t("fc.earlier_years"), color: "var(--series-prev)" },
+    curr: { label: t("fc.this_year"), color: "var(--series-curr)" },
+    prediction: { label: scenarioName[scenario], color: "var(--series-fcst)" },
+    sentiment: { label: t("fc.news.line"), color: "var(--chart-2)" },
+    sentimentAhead: { label: t("fc.news.line_ahead"), color: "var(--chart-2)" },
   } satisfies ChartConfig;
 
   const period = useMemo(() => {
@@ -267,7 +301,6 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4">
             <div className="min-w-0">
               <p className="text-sm font-medium">{t("fc.scenario")}</p>
-              <p className="text-muted-foreground text-xs">{t("fc.scenario_help")}</p>
             </div>
             <ToggleGroup type="single" variant="outline" size="sm" value={scenario} onValueChange={(v) => v && onScenario(v as Scenario)} aria-label={t("fc.scenario")}>
               {SCENARIOS.map((s) => (
@@ -297,18 +330,29 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
             headline={t("fc.chart.head", { n: horizon, scenario: scenarioName[scenario] })}
             description={
               <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="flex items-center gap-1.5"><span className="bg-chart-1 h-0.5 w-4 rounded-full" />{t("fc.booked")}</span>
-                <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dotted" style={{ borderColor: "var(--brand-to)" }} />{scenarioName[scenario]}</span>
+                <span className="flex items-center gap-1.5"><span className="bg-series-prev h-0.5 w-4 rounded-full" />{t("fc.earlier_years")}</span>
+                <span className="flex items-center gap-1.5"><span className="bg-series-curr h-0.5 w-4 rounded-full" />{t("fc.this_year")}</span>
+                <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dotted" style={{ borderColor: "var(--series-fcst)" }} />{scenarioName[scenario]}</span>
+                {newsSeries && <span className="flex items-center gap-1.5"><span className="bg-chart-2 h-0.5 w-4 rounded-full" />{t("fc.news.line")}</span>}
               </span>
             }
             csv={{
               filename: "demand_forecast.csv",
-              headers: [t("ov.export.month"), t("fc.booked"), t("fc.conservative"), t("fc.expected"), t("fc.optimistic")],
-              rows: chart.rows.map((r) => [r.x, r.actual, r.low, r.expected, r.high]),
+              headers: [t("ov.export.month"), t("fc.booked"), t("fc.conservative"), t("fc.expected"), t("fc.optimistic"), t("fc.news.line")],
+              rows: chart.rows.map((r) => [r.x, r.curr ?? r.prev, r.low, r.expected, r.high, r.sentiment ?? r.sentimentAhead]),
             }}
           >
             {(height) => (
               <>
+                <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                    <Checkbox checked={withNews} onCheckedChange={(v) => setWithNews(v === true)} aria-label={t("fc.news.include")} />
+                    {t("fc.news.include")}
+                  </label>
+                  {withNews && news.isFetching && <span className="text-muted-foreground text-xs">{t("fc.news.training")}</span>}
+                  {withNews && news.isError && <span className="text-destructive text-xs">{t("fc.news.failed")}</span>}
+                  {withNews && !news.isFetching && !news.isError && news.data && !newsSeries && <span className="text-muted-foreground text-xs">{t("fc.news.none")}</span>}
+                </div>
                 <ChartContainer config={config} className="w-full" style={{ height: height + 40 }}>
                   <ComposedChart data={chart.rows} margin={{ left: 0, right: 12, top: 20 }}>
                     <CartesianGrid vertical={false} strokeOpacity={0.6} />
@@ -327,9 +371,12 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
                         label={{ value: t("fc.last_booked"), position: "top", fill: "var(--muted-foreground)", fontSize: 9, letterSpacing: "0.08em" }}
                       />
                     )}
-                    <Line dataKey="actual" stroke="var(--color-actual)" strokeWidth={2} dot={{ r: 2.5 }} connectNulls />
-                    <Line dataKey="prediction" stroke="var(--brand-to)" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" dot={{ r: 2.5, fill: "var(--brand-to)", strokeWidth: 0 }} connectNulls isAnimationActive={false} />
-                    {chart.last && <ReferenceDot x={chart.last.x} y={chart.last.y} r={4} fill="var(--card)" stroke="var(--chart-1)" strokeWidth={1.5} ifOverflow="visible" />}
+                    <Line dataKey="prev" stroke="var(--color-prev)" strokeWidth={2} dot={{ r: 2.5 }} connectNulls />
+                    <Line dataKey="curr" stroke="var(--color-curr)" strokeWidth={2} dot={{ r: 2.5 }} connectNulls />
+                    <Line dataKey="prediction" stroke="var(--series-fcst)" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" dot={{ r: 2.5, fill: "var(--series-fcst)", strokeWidth: 0 }} connectNulls isAnimationActive={false} />
+                    {newsSeries && <Line dataKey="sentiment" stroke="var(--chart-2)" strokeWidth={2} dot={false} connectNulls />}
+                    {newsSeries && <Line dataKey="sentimentAhead" stroke="var(--chart-2)" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" dot={false} connectNulls isAnimationActive={false} />}
+                    {chart.last && <ReferenceDot x={chart.last.x} y={chart.last.y} r={4} fill="var(--card)" stroke="var(--series-curr)" strokeWidth={1.5} ifOverflow="visible" />}
                   </ComposedChart>
                 </ChartContainer>
                 <p className="text-muted-foreground mt-1 text-[11px]">{isUnits ? t("fc.chart.units_per_month") : t("fc.chart.revenue_per_month")}</p>
@@ -340,7 +387,6 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
           <aside className="bg-card flex flex-col gap-4 rounded-2xl border p-5 shadow-xs">
             <div>
               <p className="text-sm font-semibold">{t("fc.window_total", { period })}</p>
-              <p className="text-muted-foreground text-xs">{t("fc.window_sub", { n: horizon })}</p>
             </div>
             <ScenarioGauge low={h.low} expected={h.expected} high={h.high} selected={scenario} onSelect={onScenario} value={value} labels={scenarioName} />
           </aside>
@@ -351,7 +397,6 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
         {d.seasonality?.monthly ? (
           <Season
             title={t("fc.season.month")}
-            subtitle={(busy, quiet) => t("fc.season.month_sub", { busy, quiet })}
             rows={d.seasonality.monthly.map((m) => ({ key: m.month, label: monthName(m.month, lang), full: fullMonth(m.month, lang), effect: m.effect }))}
             note={t("fc.season.month_note")}
           />
@@ -361,7 +406,6 @@ function Result({ data: d, target, horizon, scenario, onScenario }: { data: Fore
         {d.seasonality?.weekly ? (
           <Season
             title={t("fc.season.week")}
-            subtitle={(busy, quiet) => t("fc.season.week_sub", { busy, quiet })}
             rows={d.seasonality.weekly.map((w) => ({ key: w.day, label: dayName(w.day, lang), full: fullDay(w.day, lang), effect: w.effect }))}
             note={t("fc.season.week_note")}
           />
@@ -429,7 +473,7 @@ interface SeasonRow {
 }
 
 /** Seasonal effect per month or weekday as a bar chart around the average, with the busiest and quietest bars at full strength. */
-function Season({ title, subtitle, rows, note }: { title: string; subtitle: (busy: string, quiet: string) => string; rows: SeasonRow[]; note: string }) {
+function Season({ title, rows, note }: { title: string; rows: SeasonRow[]; note: string }) {
   const { t } = usePresentation();
   const fmt = useFormat();
   const ranked = [...rows].sort((a, b) => b.effect - a.effect);
@@ -439,7 +483,7 @@ function Season({ title, subtitle, rows, note }: { title: string; subtitle: (bus
   const signed = (v: number) => `${v < 0 ? "−" : "+"}${fmt.num(Math.abs(v), 1)}`;
 
   return (
-    <Section card title={title} description={subtitle(busiest.full, quietest.full)}>
+    <Section card title={title}>
       <ChartContainer config={config} className="h-60 w-full">
         <BarChart data={rows} margin={{ left: 0, right: 8, top: 12 }}>
           <CartesianGrid vertical={false} strokeOpacity={0.6} />

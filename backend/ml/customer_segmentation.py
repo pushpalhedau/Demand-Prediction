@@ -166,13 +166,14 @@ def train_customer_segmentation(n_clusters: int = 5):
 
         log.info("Writing segmentations back to database customers table...")
         tenant_id = require_tenant_id()
-        session.bulk_update_mappings(
-            Customer,
-            [
-                {"tenant_id": tenant_id, "customer_id": cid, "customer_segment": seg}
-                for cid, seg in zip(df["customer_id"], df["assigned_segment"])
-            ],
-        )
+        # One UPDATE per segment and chunk of ids: a per-row bulk update is one network round trip per customer,
+        # which takes many minutes against a remote database.
+        for seg, ids in df.groupby("assigned_segment")["customer_id"]:
+            ids = list(ids)
+            for start in range(0, len(ids), 5000):
+                session.query(Customer).filter(
+                    Customer.tenant_id == tenant_id, Customer.customer_id.in_(ids[start:start + 5000])
+                ).update({"customer_segment": seg}, synchronize_session=False)
         session.commit()
 
         mdir = _model_dir()

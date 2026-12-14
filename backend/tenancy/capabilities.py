@@ -13,8 +13,13 @@ TAB_REQUIRES = {
     "tab.regional": ("sales", "dealers"),
     "tab.customers": ("sales", "customers"),
     "tab.inventory": ("inventory", "dealers"),
+    "tab.pricing": ("sales",),      # the router also limits it to US-dollar accounts
     "tab.sentiment": (),
 }
+
+
+# The modules that belong to the Pro plan. An account on the Standard plan sees them marked and locked.
+PRO_TABS = ("tab.pricing", "tab.sentiment", "tab.customers", "tab.inventory")
 
 
 @tenant_cache(ttl=60)

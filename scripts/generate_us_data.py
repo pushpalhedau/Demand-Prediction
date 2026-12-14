@@ -38,7 +38,7 @@ from us_market_data import (  # noqa: E402
 ROOT = HERE.parent
 PUBLIC = ROOT / "data" / "public"
 START = date(2019, 1, 1)
-END = date(2026, 8, 31)
+END = date.fromisoformat(os.environ.get("PREDICTAX_GEN_END", "2026-08-31"))   # override to extend the dataset
 MONTHS = pd.date_range(START, END, freq="MS")
 N_MONTHS = len(MONTHS)
 MONTH_OF = np.array([d.month for d in MONTHS])
@@ -346,13 +346,16 @@ def build_sales(rng, n, vehicles_df, dealers_df, customers_df, start, end):
     for year in np.unique(YEAR_OF):          # tie each year's total to the real market total (share only shapes the months)
         sel = YEAR_OF == year
         month_weight[sel] *= MARKET_UNITS[sel].sum() / month_weight[sel].sum()
+    elapsed = END.day / calendar.monthrange(END.year, END.month)[1]
+    if elapsed < 1:                          # END falls mid-month: that month only gets the days that have happened
+        month_weight[-1] *= elapsed
     month_p = month_weight / month_weight.sum()
     sale_month_idx = rng.choice(N_MONTHS, size=n, p=month_p)
 
     day_in_month = np.empty(n, dtype=int)
     for mi in np.unique(sale_month_idx):
         y, m = int(YEAR_OF[mi]), int(MONTH_OF[mi])
-        last = calendar.monthrange(y, m)[1]
+        last = END.day if (y, m) == (END.year, END.month) else calendar.monthrange(y, m)[1]   # no sales after END
         days = np.arange(1, last + 1)
         wd = np.array([date(y, m, int(d)).weekday() for d in days])
         p = DOW_WEIGHT[wd] * np.where(days >= last - 3, 1.35, 1.0)      # month-end push (commission tiers, quotas)

@@ -3,6 +3,7 @@ import {
   CalendarCheck,
   Boxes,
   LayoutGrid,
+  Tags,
   MessageSquareText,
   Store,
   TrendingUp,
@@ -27,6 +28,7 @@ export const NAV: NavItem[] = [
   { key: "tab.comparison", href: "/comparison", icon: LayoutGrid, group: "explore" },
   { key: "tab.regional", href: "/regional", icon: Store, group: "explore" },
   { key: "tab.customers", href: "/customers", icon: Users, group: "explore" },
+  { key: "tab.pricing", href: "/pricing", icon: Tags, group: "explore" },
   { key: "tab.sentiment", href: "/sentiment", icon: MessageSquareText, group: "explore" },
 ];
 

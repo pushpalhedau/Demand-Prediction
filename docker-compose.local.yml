@@ -19,5 +19,60 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  auth:
+    image: supabase/gotrue:v2.170.0
+    container_name: predictax-local-auth
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:9999:9999"
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: http://localhost:9999
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:auth_dev_pw@db:5432/predictax?search_path=auth
+      GOTRUE_SITE_URL: http://localhost:3000
+      GOTRUE_JWT_SECRET: local-only-jwt-secret-for-tests-0123456789abcdef
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_DISABLE_SIGNUP: "true"          # accounts are created by operators only, as in production
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"      # local only: no mail server
+      GOTRUE_PASSWORD_MIN_LENGTH: "10"
+    security_opt:
+      - no-new-privileges:true
+
+  # The API runs here (Linux) so Prophet works; the Next.js app still runs on the host and proxies /api to :8000.
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    container_name: predictax-local-api
+    depends_on:
+      db:
+        condition: service_healthy
+      auth:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - .:/app
+    environment: &local-env
+      ENVIRONMENT: development
+      FORECAST_LOG: "1"
+      DATABASE_URL: postgresql+psycopg2://predictax_app:predictax_app_dev@db:5432/predictax
+      ADMIN_DATABASE_URL: postgresql+psycopg2://predictax_owner:predictax_owner_dev@db:5432/predictax
+      AUTH_BASE_URL: http://auth:9999
+      SUPABASE_URL: http://auth:9999
+      SUPABASE_ANON_KEY: local-dummy
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      SUPABASE_JWT_SECRET: local-only-jwt-secret-for-tests-0123456789abcdef
+      REDIS_URL: ""
+      OPENAI_API_KEY: ""            # local work never spends OpenAI credits: the price refresh reports "not configured"
+      UPLOAD_DIR: /app/data/uploads-local
+      MODEL_DIR: /app/models-local
+
 volumes:
   predictax_local_pg:

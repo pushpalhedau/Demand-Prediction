@@ -14,6 +14,8 @@ export interface Account {
   slug: string;
   name: string;
   status: "active" | "suspended";
+  /** "pro" has every module; "standard" has the Pro modules locked. */
+  plan: "pro" | "standard";
   config: AccountConfig;
   created_at: string;
 }

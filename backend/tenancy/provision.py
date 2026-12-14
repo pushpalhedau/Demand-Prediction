@@ -88,6 +88,28 @@ def create_operator(email: str, password: str = None) -> dict:
     return {"email": email, "password": password}
 
 
+PLANS = ("pro", "standard")
+
+
+def normalise_plan(plan: str | None) -> str:
+    """Accounts created before plans existed have none, and have every module, so no plan means Pro."""
+    return "standard" if plan == "standard" else "pro"
+
+
+def set_plan(slug: str, plan: str):
+    """Switch an account between the Pro and Standard plans (operator action). Returns the tenant id."""
+    if plan not in PLANS:
+        raise ValueError("plan must be pro or standard")
+    db = get_admin_session()
+    try:
+        t = db.query(Tenant).filter(Tenant.slug == slug).one()
+        t.plan = plan
+        db.commit()
+        return t.id
+    finally:
+        db.close()
+
+
 def set_status(slug: str, status: str) -> None:
     if status not in ("active", "suspended"):
         raise ValueError("status must be active or suspended")
@@ -129,8 +151,8 @@ def get_tenant(slug: str) -> dict:
     db = get_admin_session()
     try:
         t = db.query(Tenant).filter(Tenant.slug == slug).one()
-        return {"id": t.id, "slug": t.slug, "name": t.name, "status": t.status, "config": dict(t.config or {}),
-                "created_at": t.created_at}
+        return {"id": t.id, "slug": t.slug, "name": t.name, "status": t.status, "plan": normalise_plan(t.plan),
+                "config": dict(t.config or {}), "created_at": t.created_at}
     finally:
         db.close()
 
@@ -138,7 +160,7 @@ def get_tenant(slug: str) -> dict:
 def all_tenants() -> list:
     db = get_admin_session()
     try:
-        return [{"id": t.id, "slug": t.slug, "name": t.name, "status": t.status,
+        return [{"id": t.id, "slug": t.slug, "name": t.name, "status": t.status, "plan": normalise_plan(t.plan),
                  "config": dict(t.config or {}), "created_at": t.created_at}
                 for t in db.query(Tenant).order_by(Tenant.created_at.desc())]
     finally:

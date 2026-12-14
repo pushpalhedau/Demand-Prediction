@@ -43,6 +43,7 @@ class TenantProfile:
     news_hl: str | None = None
     news_gl: str | None = None
     assumptions: dict | None = None         # dealer-supplied stock-plan figures (see tenancy/settings.py), else defaults
+    plan: str = "pro"                       # "pro" | "standard"; set by the operator, never by the account itself
 
     @classmethod
     def from_config(cls, tenant_id: Any, name: str, config: dict | None) -> TenantProfile:
@@ -59,6 +60,7 @@ class TenantProfile:
             news_hl=c.get("news_hl"),
             news_gl=c.get("news_gl"),
             assumptions={k: float(c[k]) for k in ("floorplan_apr_pct", "target_days_supply", "gross_margin_pct") if c.get(k)} or None,
+            plan="standard" if c.get("plan") == "standard" else "pro",
         )
 
 

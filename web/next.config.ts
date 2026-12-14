@@ -27,7 +27,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   reactStrictMode: true,
-  experimental: { proxyClientMaxBodySize: PROXY_BODY_LIMIT },
+  // Pages that load a whole customer book from a remote database can take longer than Next's 30 s proxy default.
+  experimental: { proxyClientMaxBodySize: PROXY_BODY_LIMIT, proxyTimeout: 180_000 },
   agentRules: false,
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${API_URL}/api/:path*` }];

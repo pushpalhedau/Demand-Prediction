@@ -16,6 +16,7 @@ LAYERS = {
     "repositories": 2, "auth": 2,
     "analytics": 3,
     "sentiment": 4,
+    "pricing": 4,
     "ml": 5,
     "ingestion": 6,
     "tenancy": 7,

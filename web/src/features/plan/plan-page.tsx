@@ -1,5 +1,6 @@
 "use client";
 
+import { MarketPulse } from "@/features/sentiment/market-pulse";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, TriangleAlert } from "lucide-react";
 import Link from "next/link";
@@ -17,7 +18,7 @@ import { formatDate, formatMonth } from "@/lib/format";
 import { NAV } from "@/lib/nav";
 import { useDashboardQuery } from "@/lib/query";
 import { useFormat, useMe, usePresentation } from "@/lib/session";
-import type { AgedLine, ForecastReport, Play, RevenueStory, Scorecard, StockPlan } from "@/lib/types";
+import type { AgedLine, ForecastReport, PricePlan, Play, RevenueStory, Scorecard, StockPlan } from "@/lib/types";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 type Direction = "out" | "missing" | "unlock";
@@ -61,6 +62,9 @@ export function PlanPage() {
   const { t, lang } = usePresentation();
   const forecast = usePlanForecast();
   const stock = useDashboardQuery<StockPlan>("inv-plan", "/api/inventory/stock-plan");
+  // Market pricing is offered to US-dollar accounts only: for anyone else the endpoint refuses and the step is simply left out.
+  const price = useDashboardQuery<PricePlan>("pricing-plan", "/api/pricing/plan");
+  const showPrice = !price.isError;
 
   const rows = forecast.data?.forecast ?? [];
   const period = rows.length ? `${formatMonth(rows[0]!.x.slice(0, 7), lang)} – ${formatMonth(rows[rows.length - 1]!.x.slice(0, 7), lang)}` : null;
@@ -72,18 +76,23 @@ export function PlanPage() {
   return (
     <div className="space-y-8">
       <PageHeading eyebrow={t("plan.eyebrow")} headline={headline} />
-      <p className="text-muted-foreground -mt-4 max-w-3xl text-sm leading-relaxed">{t("plan.intro")}</p>
+      <MarketPulse context="plan" />
       {stale && <StaleBanner fresh={fresh!} />}
-      <Rail />
+      <Rail showPrice={showPrice} />
 
       <div>
-        <Step n={1} id="forecast" title={t("plan.step1.title")} sub={t("plan.step1.sub", { n: 3 })}>
+        <Step n={1} id="forecast" title={t("plan.step1.title")}>
           <ForecastStep query={forecast} />
         </Step>
-        <Step n={2} id="act" title={t("plan.step2.title")} sub={t("plan.step2.sub")}>
+        <Step n={2} id="act" title={t("plan.step2.title")}>
           <ActStep query={stock} />
         </Step>
-        <Step n={3} id="why" title={t("plan.step3.title")} sub={t("plan.step3.sub")} last>
+        {showPrice && (
+          <Step n={3} id="price" title={t("plan.price.title")}>
+            <PriceStep query={price} />
+          </Step>
+        )}
+        <Step n={showPrice ? 4 : 3} id="why" title={t("plan.step3.title")} last>
           <WhyStep />
         </Step>
       </div>
@@ -110,11 +119,12 @@ export function StaleBanner({ fresh }: { fresh: NonNullable<ForecastReport["fres
   );
 }
 
-export function Rail() {
+export function Rail({ showPrice = false }: { showPrice?: boolean }) {
   const { t } = usePresentation();
   const items = [
     ["forecast", t("plan.rail.forecast")],
     ["act", t("plan.rail.act")],
+    ...(showPrice ? ([["price", t("plan.rail.price")]] as const) : []),
     ["why", t("plan.rail.why")],
   ] as const;
   return (
@@ -129,7 +139,7 @@ export function Rail() {
   );
 }
 
-export function Step({ n, id, title, sub, last, children }: { n: number; id: string; title: string; sub: string; last?: boolean; children: ReactNode }) {
+export function Step({ n, id, title, sub, last, children }: { n: number; id: string; title: string; sub?: string; last?: boolean; children: ReactNode }) {
   const { t } = usePresentation();
   return (
     <section id={id} aria-labelledby={`${id}-h`} className="grid scroll-mt-20 grid-cols-[2.25rem_minmax(0,1fr)] gap-x-4 sm:grid-cols-[2.5rem_minmax(0,1fr)] sm:gap-x-5">
@@ -141,7 +151,7 @@ export function Step({ n, id, title, sub, last, children }: { n: number; id: str
         <div className="space-y-1">
           <p className="text-muted-foreground text-[11px] font-semibold tracking-[0.1em] uppercase">{t("plan.step", { n })}</p>
           <h2 id={`${id}-h`} className="font-heading text-xl leading-tight font-semibold tracking-[-0.01em]">{title}</h2>
-          <p className="text-muted-foreground max-w-3xl text-sm leading-relaxed">{sub}</p>
+          {sub && <p className="text-muted-foreground max-w-3xl text-sm leading-relaxed">{sub}</p>}
         </div>
         {children}
       </div>
@@ -319,6 +329,73 @@ function ActStep({ query }: { query: ReturnType<typeof useDashboardQuery<StockPl
 
 /* ── step 3: why it matters ──────────────────────────────────────────────────────────────────────────────────── */
 
+/* ── step 3: price ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * The stock plan says what to order and clear; this says what to charge. It is read from the stored local market prices (never a paid
+ * call), and every move is sized from the model's own sales and stock. The full table, sources and refresh live on the Price tab.
+ */
+function PriceStep({ query }: { query: ReturnType<typeof useDashboardQuery<PricePlan>> }) {
+  const { t } = usePresentation();
+  const fmt = useFormat();
+  const p = query.data;
+  if (query.isPending) return <PanelSkeleton height={190} />;
+  if (!p || p.status !== "ok") {
+    return (
+      <Card className="space-y-3">
+        <p className="text-muted-foreground text-sm leading-relaxed">{t("plan.price.no_market")}</p>
+        <Cta href="/pricing">{t("plan.price.open")}</Cta>
+      </Card>
+    );
+  }
+  const moves = p.moves ?? [];
+  const stale = (p.age_days ?? 0) > 14;
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-4">
+        <div className="space-y-1">
+          <p className="font-heading text-2xl font-semibold">{moves.length ? t("plan.price.headline", { n: (p.lower ?? 0) + (p.raise ?? 0) }) : t("plan.price.headline_none")}</p>
+          <p className="text-muted-foreground text-sm">{t("plan.price.sub", { compared: p.compared ?? 0, models: p.models ?? 0, lower: p.lower ?? 0, raise: p.raise ?? 0, hold: p.hold ?? 0 })}</p>
+        </div>
+        {moves.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-muted-foreground text-left text-[11px] font-semibold tracking-[0.08em] uppercase">
+                  <th className="py-1.5 pr-3 font-semibold">{t("plan.price.col.model")}</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">{t("plan.price.col.you")}</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">{t("plan.price.col.market")}</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">{t("plan.price.col.move")}</th>
+                  <th className="py-1.5 text-right font-semibold">{t("plan.price.col.worth")}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {moves.map((m) => (
+                  <tr key={`${m.brand}${m.model}`}>
+                    <td className="py-2 pr-3 font-medium">{m.brand} {m.model}</td>
+                    <td className="tabular py-2 pr-3 text-right">{fmt.money(m.our_price, false)}</td>
+                    <td className="tabular text-muted-foreground py-2 pr-3 text-right">{fmt.money(m.median, false)}</td>
+                    <td className={`tabular py-2 pr-3 text-right font-medium ${m.action === "lower" ? "text-destructive" : "text-success"}`}>
+                      {t(`plan.price.${m.action}`)} → {fmt.money(m.suggested_price, false)}
+                    </td>
+                    <td className="tabular text-muted-foreground py-2 text-right text-xs">
+                      {m.action === "raise"
+                        ? t("plan.price.worth_raise", { amount: fmt.money(m.monthly_upside ?? 0, false) })
+                        : t("plan.price.worth_lower", { amount: fmt.money(m.stock_giveup ?? 0, false), stock: fmt.num(m.stock) })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {stale && <p className="text-warning text-sm" role="status">{t("plan.price.stale", { days: p.age_days ?? 0 })}</p>}
+      </Card>
+      <Cta href="/pricing">{t("plan.price.open")}</Cta>
+    </div>
+  );
+}
+
 function WhyStep() {
   const { t } = usePresentation();
   const { data: me } = useMe();
@@ -455,7 +532,6 @@ function ProfitBlock() {
     <div className="space-y-3">
       <div className="space-y-0.5">
         <h3 className="text-sm font-semibold">{t("plan.step3.plays_title")}</h3>
-        <p className="text-muted-foreground text-xs">{t("plan.step3.plays_sub")}</p>
       </div>
       {recs.isPending ? (
         <div className="space-y-2">

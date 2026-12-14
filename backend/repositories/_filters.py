@@ -19,8 +19,14 @@ def trailing_year_windows(end_date=None) -> dict:
     The last 12 whole calendar months up to `end_date`, and the 12 before them. This is THE definition of "this year against
     last year" for every figure that says it (the Overview cards, the Monthly Plan's revenue story, the comparison page), so
     they cannot disagree about which months they mean.
+
+    A month that `end_date` only partly covers is not a whole month: counting it would charge the unfilled days against this
+    year as "fewer selling days". The windows then end at the last complete month, and `through` says where the data stops.
     """
     end_ts = pd.Timestamp(end_date or date.today())
+    through = end_ts.date()
+    if end_ts.normalize() < (end_ts.replace(day=1) + pd.offsets.MonthEnd(0)).normalize():
+        end_ts = end_ts.replace(day=1) - pd.Timedelta(days=1)
     cur_end = (end_ts.replace(day=1) + pd.offsets.MonthEnd(0)).normalize()
     cur_start = (end_ts.replace(day=1) - pd.DateOffset(months=11)).normalize()
     prior_end = cur_start - pd.Timedelta(days=1)
@@ -29,6 +35,7 @@ def trailing_year_windows(end_date=None) -> dict:
         "cur": (cur_start.date(), cur_end.date()),
         "prior": (prior_start.date(), prior_end.date()),
         "cur_label": cur_end.strftime("%b %Y"),
+        "through": through,
     }
 
 

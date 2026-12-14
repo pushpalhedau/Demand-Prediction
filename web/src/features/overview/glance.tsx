@@ -1,9 +1,10 @@
 "use client";
 
+import { MarketPulse } from "@/features/sentiment/market-pulse";
 import { useMemo, type ReactNode } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceDot, XAxis, YAxis } from "recharts";
 import { ChartFrame } from "@/components/charts/chart-frame";
-import { bridge, joinSeries } from "@/components/charts/series";
+import { bridge, joinSeries, splitByYear } from "@/components/charts/series";
 import { valueTip } from "@/components/charts/tooltip";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
@@ -50,6 +51,7 @@ export function Glance({ nav }: { nav: ReactNode }) {
     <div className="space-y-5">
       {nav}
       <Hero data={data} />
+      <MarketPulse context="overview" />
       <Trend data={data} />
       <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
         <Mix title={t("ov.mix.category")} rows={data.by_category.map((c) => ({ name: c.vehicle_category, value: c.sales }))} cols="sm:grid-cols-4" />
@@ -162,7 +164,9 @@ function Trend({ data }: { data: GlanceData }) {
     const rev = tr.revenue ?? [];
     if (!rev.length) return null;
     const proj = tr.revenue_projection ?? [];
-    const rows = joinSeries({ revenue: rev, revenueProj: bridge(rev, proj), units: tr.units, unitsProj: tr.units_projection });
+    const year = Number(rev[rev.length - 1]!.x.slice(0, 4));
+    const { prev, curr } = splitByYear(rev, year);
+    const rows = joinSeries({ revenuePrev: prev, revenueCurr: curr, revenueProj: bridge(rev, proj), units: tr.units, unitsProj: tr.units_projection });
     const peak = rev.reduce((best, p) => ((p.y ?? 0) > (best.y ?? 0) ? p : best), rev[0]!);
     const handover = rev[rev.length - 1]!;
     const end = proj[proj.length - 1];
@@ -173,8 +177,9 @@ function Trend({ data }: { data: GlanceData }) {
 
   if (!model) return null;
   const config = {
-    revenue: { label: t("ov.trend.revenue"), color: "var(--chart-1)" },
-    revenueProj: { label: t("ov.trend.revenue_proj"), color: "var(--brand-to)" },
+    revenuePrev: { label: t("ov.trend.revenue_prev"), color: "var(--series-prev)" },
+    revenueCurr: { label: t("ov.trend.revenue_curr"), color: "var(--series-curr)" },
+    revenueProj: { label: t("ov.trend.revenue_proj"), color: "var(--series-fcst)" },
     units: { label: t("ov.trend.units"), color: "var(--muted-foreground)" },
     unitsProj: { label: `${t("ov.trend.units")} (${t("ov.trend.projection")})`, color: "var(--muted-foreground)" },
   } satisfies ChartConfig;
@@ -186,8 +191,9 @@ function Trend({ data }: { data: GlanceData }) {
 
   const key = (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className="flex items-center gap-1.5"><span className="bg-chart-1 h-0.5 w-4 rounded-full" />{t("ov.trend.revenue")}</span>
-      <span className="flex items-center gap-1.5"><span className="brand-gradient h-0.5 w-4 rounded-full" />{t("ov.trend.revenue_proj")}</span>
+      <span className="flex items-center gap-1.5"><span className="bg-series-prev h-0.5 w-4 rounded-full" />{t("ov.trend.revenue_prev")}</span>
+      <span className="flex items-center gap-1.5"><span className="bg-series-curr h-0.5 w-4 rounded-full" />{t("ov.trend.revenue_curr")}</span>
+      <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dotted" style={{ borderColor: "var(--series-fcst)" }} />{t("ov.trend.revenue_proj")}</span>
       <span className="flex items-center gap-1.5"><span className="bg-muted-foreground/30 h-2.5 w-2 rounded-[1px]" />{t("ov.trend.units")}</span>
     </span>
   );
@@ -200,7 +206,7 @@ function Trend({ data }: { data: GlanceData }) {
       csv={{
         filename: "revenue_and_units_trend.csv",
         headers: [t("ov.export.month"), t("ov.trend.revenue"), t("ov.trend.revenue_proj"), t("ov.trend.units"), `${t("ov.trend.units")} (${t("ov.trend.projection")})`],
-        rows: model.rows.map((r) => [r.x, r.revenue, r.revenueProj, r.units, r.unitsProj]),
+        rows: model.rows.map((r) => [r.x, r.revenueCurr ?? r.revenuePrev, r.revenueProj, r.units, r.unitsProj]),
       }}
     >
       {(height) => (
@@ -224,24 +230,25 @@ function Trend({ data }: { data: GlanceData }) {
                 yAxisId="rev"
                 x1={model.handover.x}
                 x2={model.end.x}
-                fill="var(--brand-to)"
-                fillOpacity={0.14}
+                fill="var(--series-fcst)"
+                fillOpacity={0.08}
                 stroke="none"
                 ifOverflow="visible"
-                label={{ value: t("ov.trend.forecast"), position: "insideTop", fill: "var(--brand-to)", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em" }}
+                label={{ value: t("ov.trend.forecast"), position: "insideTop", fill: "var(--series-fcst)", fontSize: 10, fontWeight: 600, letterSpacing: "0.08em" }}
               />
             )}
             <Bar yAxisId="units" dataKey="units" fill="var(--color-units)" fillOpacity={0.16} radius={[1.5, 1.5, 0, 0]} />
             <Bar yAxisId="units" dataKey="unitsProj" fill="var(--color-unitsProj)" fillOpacity={0.07} radius={[1.5, 1.5, 0, 0]} />
-            <Line yAxisId="rev" dataKey="revenue" type="monotone" stroke="var(--color-revenue)" strokeWidth={2.25} dot={false} activeDot={{ r: 4 }} connectNulls />
-            <Line yAxisId="rev" dataKey="revenueProj" type="monotone" stroke="var(--brand-to)" strokeWidth={2.25} strokeDasharray="4 4" strokeLinecap="round" dot={false} activeDot={{ r: 4 }} connectNulls isAnimationActive={false} />
+            <Line yAxisId="rev" dataKey="revenuePrev" type="monotone" stroke="var(--color-revenuePrev)" strokeWidth={2.25} dot={false} activeDot={{ r: 4 }} connectNulls />
+            <Line yAxisId="rev" dataKey="revenueCurr" type="monotone" stroke="var(--color-revenueCurr)" strokeWidth={2.25} dot={false} activeDot={{ r: 4 }} connectNulls />
+            <Line yAxisId="rev" dataKey="revenueProj" type="monotone" stroke="var(--series-fcst)" strokeWidth={2.25} strokeDasharray="2 5" strokeLinecap="round" dot={false} activeDot={{ r: 4 }} connectNulls isAnimationActive={false} />
             <ReferenceDot
               yAxisId="rev"
               x={model.peak.x}
               y={model.peak.y ?? 0}
               r={4}
               fill="var(--card)"
-              stroke="var(--chart-1)"
+              stroke="var(--series-curr)"
               strokeWidth={2}
               ifOverflow="visible"
               label={{ value: t("ov.peak", { month: formatMonth(model.peak.x, lang) }), position: "top", fill: "var(--foreground)", fontSize: 11, fontWeight: 600 }}
@@ -252,7 +259,7 @@ function Trend({ data }: { data: GlanceData }) {
                 x={model.end.x}
                 y={model.end.y ?? 0}
                 r={3.5}
-                fill="var(--brand-to)"
+                fill="var(--series-fcst)"
                 stroke="var(--card)"
                 strokeWidth={1.5}
                 ifOverflow="visible"

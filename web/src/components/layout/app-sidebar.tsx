@@ -33,6 +33,7 @@ import {
 import { api } from "@/lib/api";
 import { LANGUAGES } from "@/lib/i18n";
 import { NAV } from "@/lib/nav";
+import { ProBadge } from "@/components/layout/pro-badge";
 import { usePresentation } from "@/lib/session";
 import type { Lang, Me } from "@/lib/types";
 
@@ -52,6 +53,8 @@ export function AppSidebar({ me }: { me: Me }) {
   const { t, lang, setLang } = usePresentation();
   const { isMobile, setOpenMobile } = useSidebar();
   const available = new Set(me.tabs);
+  const proTabs = new Set(me.pro_tabs);
+  const isPro = me.organisation.plan === "pro";
 
   async function signOut() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
@@ -62,8 +65,9 @@ export function AppSidebar({ me }: { me: Me }) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-14 justify-center border-b px-4 group-data-[collapsible=icon]:px-2">
-        <Link href={available.has("tab.plan") ? "/plan" : "/"} className="flex items-center" aria-label="PredictaX">
+        <Link href={available.has("tab.plan") ? "/plan" : "/"} className="flex items-center gap-2" aria-label={isPro ? "PredictaX Pro" : "PredictaX"}>
           <Image src="/logo.png" alt="PredictaX" width={132} height={33} priority className="h-auto w-[132px] group-data-[collapsible=icon]:hidden" />
+          {isPro && <ProBadge className="group-data-[collapsible=icon]:hidden" />}
           <Image src="/logo-mark.png" alt="PredictaX" width={32} height={32} priority className="hidden size-8 group-data-[collapsible=icon]:block" />
         </Link>
       </SidebarHeader>
@@ -85,6 +89,7 @@ export function AppSidebar({ me }: { me: Me }) {
                           <Link href={item.href} onClick={() => isMobile && setOpenMobile(false)}>
                             <item.icon />
                             <span>{t(item.key)}</span>
+                            {proTabs.has(item.key) && <ProBadge className="ml-auto group-data-[collapsible=icon]:hidden" />}
                           </Link>
                         </SidebarMenuButton>
                       </SidebarMenuItem>

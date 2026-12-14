@@ -66,14 +66,14 @@ function Content({ d }: { d: StoreDetail }) {
       <Sections />
 
       <div>
-        <Step n={1} id="forecast" title={t("plan.step1.title")} sub={t("st.step1.sub")}>
+        <Step n={1} id="forecast" title={t("plan.step1.title")}>
           <ForecastStep query={forecast} />
         </Step>
-        <Step n={2} id="act" title={t("st.step2.title")} sub={t("st.step2.sub")}>
+        <Step n={2} id="act" title={t("st.step2.title")}>
           <ActionQueue />
           <Cta href={`/inventory?store=${encodeURIComponent(d.store.dealer_id)}`}>{t("st.step2.cta")}</Cta>
         </Step>
-        <Step n={3} id="why" title={t("st.step3.title")} sub={t("st.step3.sub")} last>
+        <Step n={3} id="why" title={t("st.step3.title")} last>
           <StoreYear />
         </Step>
       </div>

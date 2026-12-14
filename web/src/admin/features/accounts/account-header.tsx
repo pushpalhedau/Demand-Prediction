@@ -27,6 +27,7 @@ export function AccountHeader({ account }: { account: AccountDetail }) {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="font-heading text-[1.65rem] leading-tight font-semibold tracking-[-0.02em]">{account.name}</h1>
         <Badge variant={account.status === "active" ? "secondary" : "destructive"}>{account.status === "active" ? "Active" : "Suspended"}</Badge>
+        <Badge variant={account.plan === "pro" ? "default" : "outline"}>{account.plan === "pro" ? "Pro" : "Standard"}</Badge>
       </div>
       <p className="text-muted-foreground -mt-4 text-sm">
         id <code className="text-xs">{account.slug}</code> · created {formatDate(account.created_at)}

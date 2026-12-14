@@ -14,7 +14,7 @@ from backend.sentiment.signal_processor import (
 from backend.services import forecasting
 
 __all__ = ["TIMESPAN_OPTIONS", "analyze_pending_articles", "briefing_context", "forecast_check", "generate_briefing",
-           "group_monthly_runrate", "live_overall_stats", "overview", "refresh_news", "stored_articles"]
+           "group_monthly_runrate", "live_overall_stats", "overview", "pulse", "refresh_news", "stored_articles"]
 
 
 def refresh_news(timespan: str, max_articles_per_query: int = 50, analyze_limit: int = 200) -> dict:
@@ -60,6 +60,13 @@ def group_monthly_runrate() -> float:
 def overview(days_back: int = 30) -> dict:
     """The current signal picture: overall stats, the scored articles behind them, and the group's monthly run-rate."""
     analyze_pending_articles(limit=30)
+    stats = live_overall_stats(days_back=days_back)
+    articles = stored_articles(days_back=45, analyzed_only=True, limit=400)
+    return {"stats": stats, "articles": articles, "monthly_runrate": group_monthly_runrate()}
+
+
+def pulse(days_back: int = 30) -> dict:
+    """The same read as `overview`, from what is already stored: no fetching and no scoring, so other pages can show it cheaply."""
     stats = live_overall_stats(days_back=days_back)
     articles = stored_articles(days_back=45, analyzed_only=True, limit=400)
     return {"stats": stats, "articles": articles, "monthly_runrate": group_monthly_runrate()}

@@ -11,12 +11,13 @@ import { ErrorState } from "@/components/data/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useFormat, usePresentation } from "@/lib/session";
 import type { PipelineStatus, SentimentOverview } from "@/lib/types";
 import { DemandWatch } from "./demand-watch";
-import { ForecastCheckPanel } from "./forecast-check";
+import { Facts } from "./facts";
+import { Impact } from "./impact";
+import { ToneTrend } from "./trend-chart";
 import { BottomLine, Headline } from "./headline";
 import { signalWord } from "./signals";
 
@@ -27,7 +28,6 @@ export function SentimentPage() {
   const query = useQuery({ queryKey: ["sentiment"], queryFn: () => api<SentimentOverview>("/api/sentiment/overview"), staleTime: 5 * 60_000 });
   const [timespan, setTimespan] = useState("30d");
   const [status, setStatus] = useState<PipelineStatus | null>(null);
-  const [view, setView] = useState<"watch" | "forecast">("watch");
 
   const refresh = useMutation({
     mutationFn: () => api<PipelineStatus>("/api/sentiment/refresh", { method: "POST", body: { timespan } }),
@@ -74,19 +74,34 @@ export function SentimentPage() {
             </p>
           ) : (
             <div className="space-y-8">
-              <Headline stats={d.stats} runrate={d.monthly_runrate} />
+              <StatusStrip stats={d.stats} articles={d.articles} />
+              <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
+                <Headline stats={d.stats} runrate={d.monthly_runrate} />
+                <Facts stats={d.stats} articles={d.articles} />
+              </div>
               <BottomLine stats={d.stats} articles={d.articles} runrate={d.monthly_runrate} />
-              <Tabs value={view} onValueChange={(v) => setView(v as "watch" | "forecast")}>
-                <TabsList variant="line" className="h-auto gap-6 border-b p-0" aria-label={t("sa.title")}>
-                  <TabsTrigger value="watch" className="flex-none px-0 pb-2.5">{t("sa.tab_watch")}</TabsTrigger>
-                  <TabsTrigger value="forecast" className="flex-none px-0 pb-2.5">{t("sa.tab_fc")}</TabsTrigger>
-                </TabsList>
-              </Tabs>
-              {view === "watch" ? <DemandWatch stats={d.stats} articles={d.articles} /> : <ForecastCheckPanel />}
+              <Impact data={d} />
+              <ToneTrend articles={d.articles} />
+              <DemandWatch stats={d.stats} articles={d.articles} />
             </div>
           )
         }
       </QueryBoundary>
+    </div>
+  );
+}
+
+/** How fresh the read is, and whether the scoring is real or illustrative. */
+function StatusStrip({ stats, articles }: { stats: SentimentOverview["stats"]; articles: SentimentOverview["articles"] }) {
+  const { t } = usePresentation();
+  const dates = articles.map((a) => a.published_date).filter(Boolean).sort() as string[];
+  const mock = stats.mode === "mock";
+  return (
+    <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+      <span>{t("sa2.status.articles", { n: articles.length })}</span>
+      {dates.length > 0 && <span>{t("sa2.status.range", { from: dates[0]!, to: dates[dates.length - 1]! })}</span>}
+      {stats.last_updated && <span>{t("sa2.status.updated", { date: stats.last_updated })}</span>}
+      {mock && <span className="bg-warning/15 text-foreground rounded-full px-2 py-0.5 font-medium">{t("sa2.status.mock")}</span>}
     </div>
   );
 }

@@ -51,6 +51,10 @@ class SetStatusRequest(BaseModel):
     status: Literal["active", "suspended"]
 
 
+class SetPlanRequest(BaseModel):
+    plan: Literal["pro", "standard"]
+
+
 class DeleteAccountRequest(BaseModel):
     confirm: Annotated[str, Field(max_length=62)]
 
@@ -95,6 +99,14 @@ def update_settings(slug: Slug, body: UpdateSettingsRequest, operator: CurrentOp
     _account_or_404(slug)
     updated = accounts.update_account_settings(slug, body.model_dump(exclude_none=True))
     return to_jsonable(updated)
+
+
+@router.post("/{slug}/plan")
+def set_plan(slug: Slug, body: SetPlanRequest, operator: CurrentOperator):
+    """Switch an account between Pro (every module) and Standard (the Pro modules are locked)."""
+    _account_or_404(slug)
+    accounts.set_account_plan(slug, body.plan)
+    return {"slug": slug, "plan": body.plan}
 
 
 @router.post("/{slug}/status")

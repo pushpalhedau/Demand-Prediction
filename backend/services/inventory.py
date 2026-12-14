@@ -10,7 +10,10 @@ from backend.db.session import session_scope
 from backend.ml.vehicle_placement import recommend_alternatives
 from backend.repositories import dealers as dealers_repo
 from backend.repositories import inventory as inv
-from backend.services import forecasting
+from backend.core.log import get_logger
+from backend.services import forecasting, pricing
+
+_log = get_logger("predictax.inventory")
 
 DAYS_SUPPLY_HEALTHY_LOW = inv.DAYS_SUPPLY_HEALTHY_LOW
 DAYS_SUPPLY_HEALTHY_HIGH = inv.DAYS_SUPPLY_HEALTHY_HIGH
@@ -154,5 +157,24 @@ def stock_plan(filters: dict, committed: list[str] | None = None) -> dict:
     aged_kpis = health.kpis(positions, health.AGED_DEFAULT_DAYS)
     aged = {"days": health.AGED_DEFAULT_DAYS, "units": aged_kpis["aged_units"], "capital": aged_kpis["aged_capital"],
             "burn_per_month": aged_kpis["aged_burn_per_month"], "lines": health.aged_actions(positions, health.AGED_DEFAULT_DAYS)[:5]}
+    _attach_market(filters, plan, done)
     return {"status": "ok", **plan, "committed": done, "before": before, "forecast": anchor, "aged": aged,
             "freshness": freshness.data_age(raw["record_date"].max())}
+
+
+def _attach_market(filters: dict, plan: dict, committed: list[dict]) -> None:
+    """
+    Set each stock decision beside the local market price of its model (US accounts with market data). Pricing is an add-on to the
+    plan: if it is unavailable the plan is returned exactly as it was.
+    """
+    try:
+        if not pricing.supported(current_profile()):
+            return
+        actions = [*(plan.get("actions") or []), *committed]
+        hints = pricing.market_hints(filters, sorted({a["vehicle_id"] for a in actions if a.get("vehicle_id")}))
+        for a in actions:
+            hint = hints.get(a.get("vehicle_id"))
+            if hint:
+                a["market"] = hint
+    except Exception:                       # never let the price read take the stock plan down
+        _log.exception("Could not attach market prices to the stock plan")

@@ -60,6 +60,15 @@ class Settings:
     allow_paid_sentiment: bool
     forecast_log: bool          # ON by default; record forecasts and score them later (needs the forecast_log table)
 
+    # Market price comparison (OpenAI web search over Cars.com / Autotrader / CarGurus).
+    openai_api_key: str
+    openai_pricing_model: str
+    openai_extract_model: str
+    price_max_models_per_run: int
+    price_cache_hours: int
+    price_est_cost_pct_of_msrp: float      # estimated dealer cost as a share of MSRP (no invoice data on file)
+    price_min_margin_pct: float            # margin floor over that estimated cost
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
@@ -121,4 +130,11 @@ def get_settings() -> Settings:
         grok_model=_env("GROK_MODEL", "grok-3-mini"),
         allow_paid_sentiment=_flag("ALLOW_PAID_SENTIMENT"),
         forecast_log=_env("FORECAST_LOG").lower() not in _FALSE,      # ON unless explicitly FORECAST_LOG=0
+        openai_api_key=_env("OPENAI_API_KEY"),
+        openai_pricing_model=_env("OPENAI_PRICING_MODEL", "gpt-4.1"),
+        openai_extract_model=_env("OPENAI_EXTRACT_MODEL", "gpt-4.1-mini"),
+        price_max_models_per_run=int(_env("PRICE_MAX_MODELS_PER_RUN", "150")),
+        price_cache_hours=int(_env("PRICE_CACHE_HOURS", "168")),
+        price_est_cost_pct_of_msrp=float(_env("PRICE_EST_COST_PCT_OF_MSRP", "0.88")),
+        price_min_margin_pct=float(_env("PRICE_MIN_MARGIN_PCT", "0.03")),
     )

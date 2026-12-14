@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, Copy, Download, Search, Undo2 } from "lucide-react";
+import { ArrowRight, Check, Download, Search, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
@@ -212,7 +212,7 @@ function Content({ data }: { data: Scorecard }) {
       <StoresToAct rows={rows} behindLine={data.behind_plan_pct} groupYoy={groupYoy} />
 
       {located.length > 0 && (
-        <Section card title={t("rg.map.title")} description={t("rg.map.caption")} action={<Legend />}>
+        <Section card title={t("rg.map.title")} action={<Legend />}>
           <div className="grid items-start gap-6 lg:grid-cols-[5fr_7fr]">
             <RegionMap stores={located} country={me?.organisation.country} />
             <table className="w-full text-sm">
@@ -260,7 +260,6 @@ function StoresToAct({ rows, behindLine, groupYoy }: { rows: StoreRow[]; behindL
     <section className="bg-card space-y-4 rounded-2xl border p-5 shadow-xs" aria-label={t("rg.act.title")}>
       <div className="space-y-1">
         <h2 className="font-heading text-[17px] leading-tight font-semibold tracking-[-0.01em]">{t("rg.act.title")}</h2>
-        <p className="text-muted-foreground max-w-3xl text-sm leading-relaxed">{t("rg.act.sub")}</p>
       </div>
       {picks.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("rg.act.none")}</p>
@@ -280,7 +279,6 @@ function StoreCard({ kind, row: r, groupYoy }: { kind: Kind; row: StoreRow; grou
   const { t } = usePresentation();
   const fmt = useFormat();
   const marks = reviewed.useSet();
-  const [copied, setCopied] = useState(false);
   const id = `${kind}:${r.dealer_id}:${Math.round(r.attainment_pct ?? r.yoy_units_pct ?? 0)}`;
   const done = marks.has(id);
   const target = r.annual_target_units ?? 0;
@@ -294,15 +292,6 @@ function StoreCard({ kind, row: r, groupYoy }: { kind: Kind; row: StoreRow; grou
     target: fmt.num(target),
     gap: fmt.num(Math.max(0, target - ttm)),
     prior: fmt.num(r.prior_ttm_units ?? 0),
-  };
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(t(`rg.act.note.${kind}`, vars));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      /* clipboard blocked: nothing to do */
-    }
   };
   const tone = kind === "ahead" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive";
 
@@ -326,9 +315,6 @@ function StoreCard({ kind, row: r, groupYoy }: { kind: Kind; row: StoreRow; grou
           <Link href={`/inventory?store=${encodeURIComponent(r.dealer_id)}`}>
             {t("rg.act.stock")} <ArrowRight />
           </Link>
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => void copy()}>
-          <Copy /> {copied ? t("cmp.act.copied") : t("cmp.act.copy")}
         </Button>
         <Button variant={done ? "ghost" : "secondary"} size="sm" onClick={() => reviewed.toggle(id)}>
           {done ? <Undo2 /> : <Check />} {done ? t("cmp.act.undo") : t("cmp.act.review")}
@@ -412,7 +398,7 @@ function AllStores({ rows, behindLine }: { rows: StoreRow[]; behindLine: number 
     <Section
       card
       title={t("rg.score.title")}
-      description={needle ? t("rg.search.count", { n: matches.length, total: rows.length }) : t("rg.all.sub", { n: rows.length })}
+      description={needle ? t("rg.search.count", { n: matches.length, total: rows.length }) : undefined}
       action={
         <Button
           variant="outline"

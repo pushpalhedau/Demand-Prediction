@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowRight, Check, Copy, Undo2 } from "lucide-react";
+import { ArrowRight, Check, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { PanelSkeleton } from "@/components/data/chart-card";
 import { QueryBoundary } from "@/components/data/query-boundary";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,6 @@ export function WatchPanel({ measure, dimension, toggle }: { measure: Measure; d
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h2 className="font-heading text-[17px] leading-tight font-semibold tracking-[-0.01em]">{t("cmp.watch.title")}</h2>
-          <p className="text-muted-foreground max-w-3xl text-sm leading-relaxed">{t("cmp.watch.sub")}</p>
         </div>
         {toggle}
       </div>
@@ -64,7 +63,6 @@ function Card({ card: c, measure, dimension }: { card: WatchCard; measure: Measu
   const fmt = useFormat();
   const { filters } = useFilters();
   const marks = reviewed.useSet();
-  const [copied, setCopied] = useState(false);
 
   const behind = c.kind === "behind";
   const id = `${measure}:${dimension}:${c.kind}:${c.name}:${Math.round(c.gap)}`;
@@ -77,16 +75,6 @@ function Card({ card: c, measure, dimension }: { card: WatchCard; measure: Measu
     dimension === "store" && c.brand && sib != null && Math.abs(sib) >= SIBLING_MIN_PCT
       ? t(`cmp.watch.sib.${c.kind}_${(sib < 0) === behind ? "same" : "other"}`, { brand: c.brand })
       : null;
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(t(behind ? "cmp.note.behind" : "cmp.note.ahead", vars));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      /* clipboard blocked: nothing to do */
-    }
-  };
 
   const links: { href: string; label: string }[] =
     dimension === "store"
@@ -122,9 +110,6 @@ function Card({ card: c, measure, dimension }: { card: WatchCard; measure: Measu
             </Link>
           </Button>
         ))}
-        <Button variant="outline" size="sm" onClick={() => void copy()}>
-          <Copy /> {copied ? t("cmp.act.copied") : t("cmp.act.copy")}
-        </Button>
         <Button variant={done ? "ghost" : "secondary"} size="sm" onClick={() => reviewed.toggle(id)}>
           {done ? <Undo2 /> : <Check />} {done ? t("cmp.act.undo") : t("cmp.act.review")}
         </Button>

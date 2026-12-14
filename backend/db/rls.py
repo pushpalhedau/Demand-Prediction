@@ -78,7 +78,8 @@ def resync_sequences(admin_engine, tables: list[str] | None = None) -> dict[str,
             forced = "tenant_id" in table.c
             if forced:
                 conn.execute(text(f'ALTER TABLE "{name}" NO FORCE ROW LEVEL SECURITY'))
-            top = conn.execute(text(f'SELECT COALESCE(MAX("{col}"), 0) FROM "{name}"')).scalar()
+            # Identifiers come from our own model metadata, never from user input.
+            top = conn.execute(text(f'SELECT COALESCE(MAX("{col}"), 0) FROM "{name}"')).scalar()  # noqa: S608  # nosec B608
             if forced:
                 conn.execute(text(f'ALTER TABLE "{name}" FORCE ROW LEVEL SECURITY'))
             # is_called=true: the next value is top + 1 (an empty table restarts at 2, harmless).

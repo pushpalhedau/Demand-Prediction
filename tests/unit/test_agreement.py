@@ -27,6 +27,15 @@ def test_the_trailing_year_windows_are_the_last_twelve_whole_months_and_the_twel
     assert w["cur_label"] == "Aug 2026"
 
 
+def test_a_month_the_data_only_partly_covers_is_left_out_rather_than_counted_as_missing_selling_days():
+    w = trailing_year_windows(date(2026, 12, 14))
+    assert w["cur"] == (date(2025, 12, 1), date(2026, 11, 30))
+    assert w["prior"] == (date(2024, 12, 1), date(2025, 11, 30))
+    assert w["cur_label"] == "Nov 2026"
+    assert w["through"] == date(2026, 12, 14)
+    assert trailing_year_windows(date(2026, 12, 31))["cur"] == (date(2026, 1, 1), date(2026, 12, 31))
+
+
 def test_the_revenue_story_and_the_overview_cards_use_the_very_same_windows():
     end = date(2026, 8, 31)
     assert ya.resolve_windows(end) == trailing_year_windows(end)

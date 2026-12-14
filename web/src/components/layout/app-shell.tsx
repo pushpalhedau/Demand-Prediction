@@ -1,13 +1,15 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { FilterToolbar } from "@/components/filters/filter-toolbar";
 import { ErrorState } from "@/components/data/states";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { ProLocked } from "@/components/layout/pro-locked";
 import { ApiError } from "@/lib/api";
+import { navForPath } from "@/lib/nav";
 import { useMe, usePresentation } from "@/lib/session";
 import { AppSidebar } from "./app-sidebar";
 import { Crumbs } from "./crumbs";
@@ -16,6 +18,7 @@ import { ModeToggle } from "./mode-toggle";
 /** Authenticated frame: navigation, page context, global filters. Redirects to sign-in when there is no session. */
 export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { t } = usePresentation();
   const { data: me, error, isPending } = useMe();
 
@@ -48,6 +51,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
+  // A Standard account that opens a Pro module sees why it is locked, not a page that cannot load.
+  const here = navForPath(pathname);
+  const locked = here && me.organisation.plan !== "pro" && me.pro_tabs.includes(here.key) ? here : undefined;
+
   return (
     <SidebarProvider>
       <AppSidebar me={me} />
@@ -66,7 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <FilterToolbar regionLabel={me.organisation.region_label} dataRange={me.data_range} />
           </Suspense>
         </div>
-        <main className="mx-auto w-full max-w-[1500px] min-w-0 flex-1 space-y-6 p-4 md:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1500px] min-w-0 flex-1 space-y-6 p-4 md:p-6">{locked ? <ProLocked module={t(locked.key)} /> : children}</main>
       </SidebarInset>
     </SidebarProvider>
   );

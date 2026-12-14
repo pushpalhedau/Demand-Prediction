@@ -13,12 +13,13 @@ from typing import Any
 from backend.auth import client as auth_client
 from backend.core.errors import AuthError, InvalidSetting
 from backend.core.security import validate_password
+from backend.services import identity
 from backend.tenancy import audit, provision
 from backend.tenancy.settings import validate_config
 from backend.tenancy.summary import account_summary
 
 __all__ = ["AuthError", "InvalidSetting", "account_summary", "add_login", "audit_trail", "create_account",
-           "delete_account", "get_account", "list_accounts", "list_logins", "reset_login_password", "set_account_status", "slugify",
+           "delete_account", "get_account", "list_accounts", "list_logins", "reset_login_password", "set_account_plan", "set_account_status", "slugify",
            "update_account_settings"]
 
 CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "INR": "₹", "AED": "AED", "SAR": "SAR", "CHF": "CHF",
@@ -58,6 +59,12 @@ def update_account_settings(slug: str, config: dict) -> dict:
     updated = provision.set_config(slug, validate_config(config))
     audit.record("account.settings", tenant=slug, detail={"keys": sorted(config)})
     return updated
+
+
+def set_account_plan(slug: str, plan: str) -> None:
+    tenant_id = provision.set_plan(slug, plan)
+    identity.forget_tenant(tenant_id)
+    audit.record("account.plan", tenant=slug, detail={"plan": plan})
 
 
 def set_account_status(slug: str, status: str) -> None:

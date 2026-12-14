@@ -87,7 +87,6 @@ export function Retention({ nav }: { nav: ReactNode }) {
             {book.length > 0 && (
               <ChartFrame
                 headline={t("cu.book.head", { n: fmt.num(dueBack) })}
-                description={t("cu.book.caption")}
                 csv={{ filename: "customer_book.csv", headers: [t("cu.book.title"), t("cu.buyers"), t("cu.lifetime")], rows: book.map((b) => [b.band, b.customers, b.lifetime_value]) }}
               >
                 {(height) => (
@@ -125,7 +124,7 @@ export function Retention({ nav }: { nav: ReactNode }) {
             )}
 
             {d.segments && d.segments.length > 0 && (
-              <Section title={t("cu.segments.title")} description={t("cu.segments.sub")}>
+              <Section title={t("cu.segments.title")}>
                 <DataTable
                   rows={d.segments}
                   rowKey={(r) => r.segment}
@@ -216,7 +215,6 @@ function ContactNow({ summary, picked, onPick }: { summary: NonNullable<Retentio
     <section aria-label={t("cu.now.title")} className="space-y-3">
       <div className="space-y-1">
         <h2 className="font-heading text-lg font-semibold tracking-[-0.01em]">{t("cu.now.title")}</h2>
-        <p className="text-muted-foreground max-w-3xl text-sm leading-relaxed">{t("cu.now.sub")}</p>
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {summary.map((s) => {
@@ -310,7 +308,6 @@ function ActionQueue({ stores, reasons, picked, onPicked }: { stores: string[]; 
     <div id="queue" className="scroll-mt-20">
       <Panel
         title={t("cu.queue.title")}
-        description={t("cu.queue.caption")}
         action={
           <Button asChild variant="outline" size="sm">
             <a href={`/api/customers/queue.csv?${params.toString()}`} download>

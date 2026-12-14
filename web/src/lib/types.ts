@@ -8,6 +8,8 @@ export interface Organisation {
   language: Lang;
   region_label: string | null;
   country: string;
+  /** "pro" has every module; "standard" has the Pro modules locked. */
+  plan: "pro" | "standard";
 }
 
 export interface Me {
@@ -15,6 +17,8 @@ export interface Me {
   organisation: Organisation;
   ready: boolean;
   tabs: string[];
+  /** The modules that belong to the Pro plan. */
+  pro_tabs: string[];
   data_range: { from: string | null; to: string | null };
   has: Record<string, boolean>;
 }
@@ -85,6 +89,11 @@ export interface RevenueStory {
   delta_pct?: number;
   parts?: { key: "volume" | "price_mix" | "selling_days" | "network" | "other"; amount: number }[];
   window_end?: string;
+  window_start?: string;
+  prior_start?: string;
+  prior_end?: string;
+  /** The last date the data covers; later than `window_end` when the final month is only partly loaded. */
+  through?: string | null;
   opened?: string[];
   closed?: string[];
 }
@@ -370,7 +379,7 @@ export interface AgedLine {
   action: { kind: "wholesale" | "dealer_trade" | "hold" | "markdown"; store: string | null };
 }
 /** One decision on the Inventory page's action queue; `id` changes when the recommendation does. */
-interface ActionBase { id: string; vehicle: string; qty: number; urgent: boolean }
+interface ActionBase { id: string; vehicle: string; qty: number; urgent: boolean; market?: MarketHint }
 export type StockAction =
   | (ActionBase & {
       kind: "order"; stores: { dealer: string | null; qty: number; capital_needed: number }[]; gross_at_risk: number; capital_needed: number;
@@ -455,6 +464,8 @@ export interface Article {
   impact_score: number | null;
   affected_category: string | null;
   signal_summary: string | null;
+  sentiment_score?: number | null;
+  confidence?: number | null;
 }
 export interface SentimentOverview {
   stats: {
@@ -462,11 +473,19 @@ export interface SentimentOverview {
     total_articles: number;
     segment_changes?: Record<string, number>;
     mode?: string;
+    avg_sentiment?: number;
+    geopolitical_risk?: number;
+    positive_pct?: number;
+    negative_pct?: number;
+    trend_7d?: number;
+    last_updated?: string | null;
   };
   articles: Article[];
   monthly_runrate: number;
   timespans: Record<string, string>;
 }
+/** The same read as the overview, from stored news only, for the other pages. */
+export type SentimentPulse = Omit<SentimentOverview, "timespans">;
 export interface PipelineStatus {
   fetch?: { fetched_from_gdelt?: number; inserted?: number; source?: string };
   analyze?: { articles_found?: number };
@@ -479,4 +498,96 @@ export interface ForecastCheck {
   message?: string;
   rows?: { x: string; actual: number | null; standard: number; news_aware: number | null }[];
   forecast_starts?: string | null;
+}
+
+/* ── Market price comparison ───────────────────────────────────────────────────────────────────────────────── */
+export type PriceConfidence = "high" | "medium" | "low" | "none";
+export type PriceAction = "lower" | "raise" | "hold" | "insufficient";
+export interface MarketStats {
+  n: number;
+  confidence?: PriceConfidence;
+  median?: number;
+  p25?: number;
+  p75?: number;
+  min?: number;
+  max?: number;
+  sources?: number;
+}
+export interface PriceRecommendation {
+  action: PriceAction;
+  reason: "clear_stock" | "above_market" | "room_to_raise" | "in_line" | "floor_limited" | "below_floor" | "no_market" | "not_comparable";
+  suggested_price: number | null;
+  change?: number;
+  change_pct?: number;
+  gap_pct?: number;
+  est_margin_pct?: number | null;
+  est_cost: number | null;
+  floor_price: number | null;
+}
+export interface PriceRow {
+  brand: string;
+  model: string;
+  units: number;
+  our_price: number | null;
+  msrp: number | null;
+  stock: number | null;
+  days_in_stock: number | null;
+  market: MarketStats;
+  rec: PriceRecommendation;
+  delisted: number;
+  last_checked: string | null;
+}
+export interface PricingOverview {
+  status: "ok" | "no_sales";
+  configured: boolean;
+  disclaimer: string;
+  sources: { key: string; name: string; url: string }[];
+  assumptions: { est_cost_pct_of_msrp: number; min_margin_pct: number };
+  quality: { runs: number; failed?: number; proposed: number; verified: number; verified_pct: number | null; rejections: Record<string, number> };
+  rows: PriceRow[];
+  summary?: { models: number; compared: number; lower: number; raise: number; hold: number; avg_gap_pct: number | null; last_refresh: string | null };
+}
+export interface PriceListing {
+  source: string;
+  url: string;
+  trim: string | null;
+  year: number | null;
+  price: number;
+  dealer_name: string | null;
+  location: string | null;
+  region: string | null;
+  last_seen: string | null;
+}
+export interface PricingDetail {
+  brand: string;
+  model: string;
+  market: MarketStats;
+  listings: PriceListing[];
+  delisted: PriceListing[];
+}
+/** The local market price of a stock decision's model, set beside the decision (US accounts with stored market data). */
+export interface MarketHint {
+  our_price: number | null; median: number | null; p25: number | null; listings: number; confidence: PriceConfidence | null;
+  gap_pct: number | null; action: PriceAction; reason: PriceRecommendation["reason"] | "not_comparable";
+  suggested_price: number | null; floor_price: number | null; floor_limited: boolean;
+}
+export interface PriceMove {
+  brand: string; model: string; action: "lower" | "raise"; reason: string; our_price: number | null; median: number | null;
+  suggested_price: number | null; change: number; change_pct: number | null; gap_pct: number | null; floor_limited: boolean;
+  confidence: PriceConfidence | null; listings: number; monthly_units: number; stock: number; days_in_stock: number | null;
+  days_of_supply: number | null; monthly_upside: number | null; stock_giveup: number | null;
+}
+export interface PricePlan {
+  status: "ok" | "no_sales" | "no_market";
+  configured: boolean;
+  models?: number; compared?: number; lower?: number; raise?: number; hold?: number;
+  monthly_upside?: number; stock_giveup?: number; avg_gap_pct?: number;
+  last_refresh?: string | null; age_days?: number | null;
+  moves?: PriceMove[];
+}
+export interface RefreshStatus {
+  state: "idle" | "running" | "done" | "failed";
+  total?: number;
+  done?: number;
+  message?: string;
 }

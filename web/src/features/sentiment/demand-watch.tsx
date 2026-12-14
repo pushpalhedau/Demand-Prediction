@@ -2,12 +2,13 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, XAxis, YAxis } from "recharts";
 import { Panel } from "@/components/data/chart-card";
 import { Insight } from "@/components/data/insight";
 import { ErrorState } from "@/components/data/states";
 import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { useFilters } from "@/lib/filters";
 import { api } from "@/lib/api";
@@ -34,7 +35,9 @@ export function DemandWatch({ stats, articles }: { stats: SentimentOverview["sta
     [stats, tv],
   );
   const quiet = articles.every((a) => direction(a) === "neutral");
-  const signals = actionable(articles);
+  const signals = actionable(articles, 40);
+  const [only, setOnly] = useState<"all" | "up" | "down">("all");
+  const shown = (signals.length ? signals : latest(articles)).filter((a) => only === "all" || direction(a) === only).slice(0, 8);
 
   const briefing = useMutation({ mutationFn: () => api<{ text: string }>("/api/sentiment/briefing", { method: "POST", params: apiParams }) });
 
@@ -42,12 +45,24 @@ export function DemandWatch({ stats, articles }: { stats: SentimentOverview["sta
     <div className="space-y-6">
       {!quiet && <Diverging title={t("sa.drivers.title")} rows={drivers} />}
       {segments.length > 0 && Math.max(...segments.map((s) => Math.abs(s.value))) >= 0.05 && (
-        <Diverging title={t("sa.segment.title")} description={t("sa.segment.caption")} rows={segments} />
+        <Diverging title={t("sa.segment.title")} rows={segments} />
       )}
 
-      <Panel title={signals.length ? t("sa.signals.title") : t("sa.latest.title")} description={signals.length ? undefined : t("sa.latest.caption")}>
+      <Panel
+        title={signals.length ? t("sa.signals.title") : t("sa.latest.title")}
+        action={
+          signals.length > 0 && (
+            <ToggleGroup type="single" variant="outline" size="sm" value={only} onValueChange={(v) => v && setOnly(v as typeof only)} aria-label={t("sa.signals.title")}>
+              <ToggleGroupItem value="all">{t("sa2.filter.all")}</ToggleGroupItem>
+              <ToggleGroupItem value="up">{t("sa2.filter.up")}</ToggleGroupItem>
+              <ToggleGroupItem value="down">{t("sa2.filter.down")}</ToggleGroupItem>
+            </ToggleGroup>
+          )
+        }
+      >
         <div>
-          {(signals.length ? signals : latest(articles)).map((a, i) => (
+          {shown.length === 0 && <p className="text-muted-foreground text-sm">{t("sa2.filter.none")}</p>}
+          {shown.map((a, i) => (
             <SignalRow key={`${a.url ?? a.title}-${i}`} rank={i + 1} article={a} themeName={themeName} />
           ))}
         </div>

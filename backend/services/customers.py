@@ -18,18 +18,36 @@ RELATIONSHIP_LOYALTY = {"new": 22.0, "service": 46.0, "repeat": 72.0}
 
 
 @with_session
-def customer_book(session, filters: dict) -> pd.DataFrame:
+def _load_customer_book(session, filters: dict) -> pd.DataFrame:
     return customers_repo.get_customer_book(session, filters)
 
 
+@tenant_cache(ttl=300)
+def customer_book(filters: dict) -> pd.DataFrame:
+    """Cached: these load whole tables, which is slow against a remote database."""
+    return _load_customer_book(filters)
+
+
 @with_session
-def repeat_contribution(session, filters: dict) -> dict:
+def _load_repeat_contribution(session, filters: dict) -> dict:
     return customers_repo.get_repeat_contribution(session, filters)
 
 
+@tenant_cache(ttl=300)
+def repeat_contribution(filters: dict) -> dict:
+    """Cached: these load whole tables, which is slow against a remote database."""
+    return _load_repeat_contribution(filters)
+
+
 @with_session
-def segment_data(session, filters: dict) -> pd.DataFrame:
+def _load_segment_data(session, filters: dict) -> pd.DataFrame:
     return customers_repo.get_customer_segments_data(session, filters)
+
+
+@tenant_cache(ttl=300)
+def segment_data(filters: dict) -> pd.DataFrame:
+    """Cached: these load whole tables, which is slow against a remote database."""
+    return _load_segment_data(filters)
 
 
 @with_session

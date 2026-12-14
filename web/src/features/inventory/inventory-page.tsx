@@ -1,5 +1,6 @@
 "use client";
 
+import { MarketPulse } from "@/features/sentiment/market-pulse";
 import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from "recharts";
@@ -131,6 +132,7 @@ function Content({ data, threshold }: { data: Health; threshold: ReactNode }) {
 
   return (
     <div className="space-y-5">
+      <MarketPulse context="inventory" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
           {[asOf, me?.organisation.currency].filter(Boolean).join(" · ")}
@@ -226,7 +228,6 @@ function Coverage({ coverage }: { coverage: Health["coverage"] }) {
 
   const key = (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      {t("inv.cov.caption")}
       <span className="ml-auto flex items-center gap-3">
         {[
           [BLUE, t("inv.cov.in_stock")],

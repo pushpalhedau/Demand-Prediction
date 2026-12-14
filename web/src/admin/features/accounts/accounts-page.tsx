@@ -33,6 +33,12 @@ export function AccountsPage() {
       cell: (a) => <Badge variant={a.status === "active" ? "secondary" : "destructive"}>{a.status === "active" ? "Active" : "Suspended"}</Badge>,
       sort: (a) => a.status,
     },
+    {
+      key: "plan",
+      header: "Plan",
+      cell: (a) => <Badge variant={a.plan === "pro" ? "default" : "outline"}>{a.plan === "pro" ? "Pro" : "Standard"}</Badge>,
+      sort: (a) => a.plan,
+    },
     { key: "currency", header: "Currency", cell: (a) => a.config.currency ?? "–", sort: (a) => a.config.currency },
     { key: "language", header: "Language", cell: (a) => a.config.language ?? "–", sort: (a) => a.config.language },
     { key: "created", header: "Created", cell: (a) => formatDate(a.created_at), sort: (a) => a.created_at },

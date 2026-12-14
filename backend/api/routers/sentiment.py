@@ -19,13 +19,19 @@ class RefreshRequest(BaseModel):
 
 class ForecastCheckRequest(BaseModel):
     target: Literal["units_sold", "total_revenue_incl_tax"] = "units_sold"
-    horizon_days: Literal[30, 60, 90, 180] = 90
+    horizon_days: Literal[30, 60, 90, 180, 365] = 90
 
 
 @router.get("/overview")
 def overview(caller: CurrentCustomer):
     """The current demand signal, the scored articles behind it, and the windows a refresh can cover."""
     return to_jsonable({**sentiment.overview(), "timespans": sentiment.TIMESPAN_OPTIONS})
+
+
+@router.get("/pulse")
+def pulse(caller: CurrentCustomer):
+    """The current demand signal from stored news, for the other pages. Never fetches or scores anything."""
+    return to_jsonable(sentiment.pulse())
 
 
 @router.post("/refresh")

@@ -26,3 +26,14 @@ export function bridge(actual: Point[] | undefined, projection: Point[] | undefi
   const last = actual?.[actual.length - 1];
   return last ? [last, ...(projection ?? [])] : (projection ?? []);
 }
+
+/**
+ * Split one dated series (x starts "YYYY") into earlier years and `year` onward, so a chart can draw them in different
+ * colours. The current-year series repeats the last earlier point, so the two lines meet.
+ */
+export function splitByYear(points: Point[], year: number): { prev: Point[]; curr: Point[] } {
+  const prev = points.filter((p) => Number(p.x.slice(0, 4)) < year);
+  const curr = points.filter((p) => Number(p.x.slice(0, 4)) >= year);
+  const join = prev[prev.length - 1];
+  return { prev, curr: join && curr.length ? [join, ...curr] : curr };
+}

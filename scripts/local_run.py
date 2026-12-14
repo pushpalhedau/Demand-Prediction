@@ -23,14 +23,15 @@ FORCED = {
     "FORECAST_LOG": "1",             # exercise the forecast log locally; it is OFF by default everywhere else
     "DATABASE_URL": f"postgresql+psycopg2://predictax_app:predictax_app_dev@127.0.0.1:{PORT}/predictax",
     "ADMIN_DATABASE_URL": f"postgresql+psycopg2://predictax_owner:predictax_owner_dev@127.0.0.1:{PORT}/predictax",
-    # Auth: a dead local address, never the hosted project. Login-creating commands will fail here instead of
-    # creating real users. Use --no-login where a command offers it.
-    "AUTH_BASE_URL": "http://127.0.0.1:9",
-    "SUPABASE_URL": "http://127.0.0.1:9",
+    # Auth: the local GoTrue container from docker-compose.local.yml (never the hosted project). Users made here
+    # exist only in the local database.
+    "AUTH_BASE_URL": "http://127.0.0.1:9999",
+    "SUPABASE_URL": "http://127.0.0.1:9999",
     "SUPABASE_ANON_KEY": "local-dummy",
-    "SUPABASE_SERVICE_ROLE_KEY": "local-dummy",
+    "SUPABASE_SERVICE_ROLE_KEY": "",          # blank: admin calls use a token signed with the local JWT secret
     "SUPABASE_JWT_SECRET": "local-only-jwt-secret-for-tests-0123456789abcdef",
     "REDIS_URL": "",
+    "OPENAI_API_KEY": "",            # local work never spends OpenAI credits
     "UPLOAD_DIR": "./data/uploads-local",
     "MODEL_DIR": "models-local",
 }
@@ -55,7 +56,7 @@ def main() -> int:
         argv[0] = sys.executable          # the interpreter running this wrapper (the project's venv when launched from it)
     env = {**os.environ, **FORCED}
     assert_local(env)
-    print(f"[local_run] database: 127.0.0.1:{PORT}/predictax (Docker); auth: disabled; production: unreachable")
+    print(f"[local_run] database: 127.0.0.1:{PORT}/predictax (Docker); auth: local GoTrue; production: unreachable")
     return subprocess.call(argv, env=env)  # noqa: S603
 
 

@@ -37,6 +37,10 @@ def main(argv=None):
     op.add_argument("--email", required=True)
     op.add_argument("--password", help="Generated if omitted")
 
+    im = sub.add_parser("import-market", help="Store competitor listings collected outside the app (checked like a refresh, no paid calls)")
+    im.add_argument("--tenant", required=True, help="tenant slug")
+    im.add_argument("--file", action="append", required=True, help="JSON file with a list of listings (repeatable)")
+
     sc = sub.add_parser("set-config", help="Merge JSON display settings into a tenant's config")
     sc.add_argument("--tenant", required=True, help="tenant slug")
     sc.add_argument("--json", required=True, help="JSON object, e.g. region_label / country_name / news_gl")
@@ -83,6 +87,15 @@ def main(argv=None):
     elif a.cmd == "create-operator":
         r = create_operator(a.email, a.password)
         print(f"Operator {r['email']}   password: {r['password']}   (shown once)")
+    elif a.cmd == "import-market":
+        from backend.core.request_context import tenant_context
+        from backend.services import pricing
+        items = [x for f in a.file for x in json.load(open(f, encoding="utf-8"))]
+        with tenant_context(get_tenant_id(a.tenant)):
+            out = pricing.import_listings(items)
+        for m in out["models"]:
+            print(f"  {m['brand']} {m['model']}: {m['verified']}/{m['proposed']} verified  {m['rejected'] or ''}")
+        print(f"Stored {out['verified']} of {out['proposed']} listings.")
     elif a.cmd == "set-config":
         print(set_config(a.tenant, json.loads(a.json)))
     elif a.cmd == "load-csv":

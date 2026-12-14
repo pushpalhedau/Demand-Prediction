@@ -249,7 +249,7 @@ function Content({ d }: { d: CustomerDetail }) {
         </div>
       )}
 
-      <Section title={t("cu.deals.title")} description={t(d.deals.length === 1 ? "cu.deals.sub_one" : "cu.deals.sub", { n: fmt.num(d.deals.length) })}>
+      <Section title={t("cu.deals.title")}>
         <DataTable columns={dealColumns} rows={d.deals} rowKey={(r, i) => `${r.date}-${r.vehicle}-${i}`} initialSort={{ key: "date", dir: "desc" }} pageSize={10} />
       </Section>
 

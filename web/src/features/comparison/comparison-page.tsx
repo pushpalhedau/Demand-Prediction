@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartFrame } from "@/components/charts/chart-frame";
-import { FORECAST_STROKE, ForecastGradient } from "@/components/charts/forecast-marks";
 import { valueTip } from "@/components/charts/tooltip";
 import { PanelSkeleton } from "@/components/data/chart-card";
 import { PageHeading } from "@/components/data/page-heading";
@@ -111,9 +110,9 @@ export function YearChart({ data: d, measure }: { data: Tracking; measure: Measu
   const exact = (v: number) => (isUnits ? fmt.num(v) : fmt.money(v, false));
 
   const config = {
-    last_year: { label: String(year - 1), color: "var(--chart-4)" },
-    booked: { label: t("cmp.booked", { year }), color: "var(--chart-1)" },
-    forecast: { label: t("cmp.forecast", { year }), color: "var(--brand-to)" },
+    last_year: { label: String(year - 1), color: "var(--series-prev)" },
+    booked: { label: t("cmp.booked", { year }), color: "var(--series-curr)" },
+    forecast: { label: t("cmp.forecast", { year }), color: "var(--series-fcst)" },
   } satisfies ChartConfig;
 
   return (
@@ -121,9 +120,9 @@ export function YearChart({ data: d, measure }: { data: Tracking; measure: Measu
       headline={t("cmp.chart.head", { year, prev: year - 1 })}
       description={
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="flex items-center gap-1.5"><span className="bg-chart-4 h-0.5 w-4 rounded-full" />{year - 1}</span>
-          <span className="flex items-center gap-1.5"><span className="bg-chart-1 h-0.5 w-4 rounded-full" />{t("cmp.booked", { year })}</span>
-          {d.has_forecast && <span className="flex items-center gap-1.5"><span className="brand-gradient h-0.5 w-4 rounded-full" />{t("cmp.forecast", { year })}</span>}
+          <span className="flex items-center gap-1.5"><span className="bg-series-prev h-0.5 w-4 rounded-full" />{year - 1}</span>
+          <span className="flex items-center gap-1.5"><span className="bg-series-curr h-0.5 w-4 rounded-full" />{t("cmp.booked", { year })}</span>
+          {d.has_forecast && <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dotted" style={{ borderColor: "var(--series-fcst)" }} />{t("cmp.forecast", { year })}</span>}
         </span>
       }
       csv={{ filename: `${measure}_year_over_year.csv`, headers: [t("ov.export.month"), String(year - 1), t("cmp.booked", { year }), t("cmp.forecast", { year })], rows: rows.map((r) => [r.label, r.last_year, r.booked, r.forecast]) }}
@@ -131,14 +130,13 @@ export function YearChart({ data: d, measure }: { data: Tracking; measure: Measu
       {(height) => (
         <ChartContainer config={config} className="w-full" style={{ height }}>
           <LineChart data={rows} margin={{ left: 0, right: 16, top: 12 }}>
-            <ForecastGradient />
             <CartesianGrid vertical={false} strokeOpacity={0.6} />
             <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} />
             <YAxis tickFormatter={(v: number) => (isUnits ? fmt.compact(v) : fmt.money(v))} tickLine={false} axisLine={false} width={isUnits ? 52 : 88} />
             <ChartTooltip cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "3 3" }} content={<ChartTooltipContent formatter={valueTip(config, (v) => exact(v))} />} />
-            <Line dataKey="last_year" stroke="var(--color-last_year)" strokeWidth={2} strokeDasharray="2 4" dot={{ r: 2.5 }} connectNulls isAnimationActive={false} />
+            <Line dataKey="last_year" stroke="var(--color-last_year)" strokeWidth={2.25} dot={{ r: 2.5 }} connectNulls isAnimationActive={false} />
             <Line dataKey="booked" stroke="var(--color-booked)" strokeWidth={2.5} dot={{ r: 3 }} connectNulls />
-            {d.has_forecast && <Line dataKey="forecast" stroke={FORECAST_STROKE} strokeWidth={2.75} strokeLinecap="round" dot={{ r: 2.5, fill: "var(--brand-to)", strokeWidth: 0 }} connectNulls />}
+                        {d.has_forecast && <Line dataKey="forecast" stroke="var(--color-forecast)" strokeWidth={2.5} strokeDasharray="2 5" strokeLinecap="round" dot={{ r: 2.5, fill: "var(--series-fcst)", strokeWidth: 0 }} connectNulls isAnimationActive={false} />}
           </LineChart>
         </ChartContainer>
       )}
@@ -156,7 +154,7 @@ export function Bars({ measure, dimension }: { measure: Measure; dimension: Dime
   const signed = (v: number) => `${v >= 0 ? "+" : "−"}${formatValue(Math.abs(v))}`;
 
   return (
-    <Section title={t("cmp.drivers.title", { dim: dimensionLabel.toLowerCase() })} description={t("cmp.drivers.caption")}>
+    <Section title={t("cmp.drivers.title", { dim: dimensionLabel.toLowerCase() })}>
       <QueryBoundary query={query} skeleton={<PanelSkeleton height={340} />}>
         {(d) => {
           if (d.status !== "ok" || !d.rows) return <EmptyState title={t("cmp.no_prior")} />;

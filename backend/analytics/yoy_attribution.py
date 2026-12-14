@@ -187,9 +187,12 @@ def revenue_story(core: dict | None) -> dict:
     parts.sort(key=lambda p: -abs(p["amount"]))
     if other:
         parts.append({"key": "other", "amount": other})
-    window_end = core["windows"]["cur"][1]
+    w = core["windows"]
+    iso = lambda d: d.isoformat() if hasattr(d, "isoformat") else str(d)
     return {"status": "ok", "start": start, "end": end, "delta": end - start, "delta_pct": (end / start - 1) * 100,
-            "parts": parts, "window_end": window_end.isoformat() if hasattr(window_end, "isoformat") else str(window_end),
+            "parts": parts, "window_end": iso(w["cur"][1]), "window_start": iso(w["cur"][0]),
+            "prior_start": iso(w["prior"][0]) if w.get("prior") else None, "prior_end": iso(w["prior"][1]) if w.get("prior") else None,
+            "through": iso(w["through"]) if w.get("through") else None,
             "opened": list(core["opened"]), "closed": list(core["closed"])}
 
 
