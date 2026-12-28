@@ -2,7 +2,7 @@
 from datetime import date
 
 import pandas as pd
-from sqlalchemy import case, func
+from sqlalchemy import case, func, text
 from sqlalchemy.orm import Session
 
 from backend.db.models import Customer, Dealer, Sale
@@ -170,25 +170,33 @@ def get_repeat_contribution(session: Session, filters: dict = None) -> dict:
     last 12 months' deals that went to a customer who had bought from the group
     before, plus the all-time share. `filters['region']` scopes by the store's
     state (same as the other Sale-based queries)."""
-    q = session.query(Sale.customer_id, Sale.sale_date, Sale.region)
-    df = pd.read_sql(q.statement, session.bind)
-    if filters and filters.get("region"):
-        df = df[df["region"] == filters["region"]]
-    if df.empty:
+    # One pass in the database over the sales; nothing but four counts crosses the network.
+    where = "WHERE region = :region" if filters and filters.get("region") else ""
+    row = session.execute(
+        text(f"""
+            WITH s AS (
+                SELECT sale_date,
+                       CASE WHEN customer_id IS NOT NULL
+                                 AND sale_date > MIN(sale_date) OVER (PARTITION BY customer_id)
+                            THEN 1 ELSE 0 END AS repeat_txn
+                FROM sales {where}
+            ), ref AS (SELECT MAX(sale_date) AS d FROM s)
+            SELECT COUNT(*) AS n_all,
+                   COALESCE(SUM(repeat_txn), 0) AS rep_all,
+                   COUNT(*) FILTER (WHERE s.sale_date >= ref.d - 365) AS n_ttm,
+                   COALESCE(SUM(repeat_txn) FILTER (WHERE s.sale_date >= ref.d - 365), 0) AS rep_ttm
+            FROM s CROSS JOIN ref
+        """),
+        {"region": filters["region"]} if where else {},
+    ).one()
+    n_all, rep_all, n_ttm, rep_ttm = (int(v) for v in row)
+    if n_all == 0:
         return {"ttm_total": 0, "ttm_repeat": 0, "ttm_pct": 0.0, "all_pct": 0.0}
-
-    df["sale_date"] = pd.to_datetime(df["sale_date"], errors="coerce")
-    df = df.sort_values("sale_date")
-    df["first_dt"] = df.groupby("customer_id")["sale_date"].transform("min")
-    df["is_repeat_txn"] = df["sale_date"] > df["first_dt"]
-
-    ref = df["sale_date"].max()
-    ttm = df[df["sale_date"] >= ref - pd.Timedelta(days=365)]
     return {
-        "ttm_total": int(len(ttm)),
-        "ttm_repeat": int(ttm["is_repeat_txn"].sum()),
-        "ttm_pct": float(100 * ttm["is_repeat_txn"].mean()) if len(ttm) else 0.0,
-        "all_pct": float(100 * df["is_repeat_txn"].mean()),
+        "ttm_total": n_ttm,
+        "ttm_repeat": rep_ttm,
+        "ttm_pct": float(100 * rep_ttm / n_ttm) if n_ttm else 0.0,
+        "all_pct": float(100 * rep_all / n_all),
     }
 
 

@@ -4,9 +4,9 @@ from __future__ import annotations
 import os
 
 from backend.db import request_scope
-from backend.db.connection import get_engine
+from backend.db.connection import get_engine, start_keepalive
 
-__all__ = ["close", "enabled", "forget", "open"]
+__all__ = ["close", "enabled", "forget", "open", "warm_up"]
 
 
 def enabled() -> bool:
@@ -27,3 +27,8 @@ def close(handle) -> None:
 def forget() -> None:
     """Drop the request's scope variable (same context as open())."""
     request_scope.forget_scope()
+
+
+def warm_up() -> None:
+    """Open a database connection now and keep the pool warm, so the first request after a quiet spell is not slow."""
+    start_keepalive()

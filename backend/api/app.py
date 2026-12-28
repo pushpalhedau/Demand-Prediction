@@ -5,15 +5,18 @@ Application factory. Security posture, in one place:
   * Every state-changing request must carry `X-Requested-With: predictax` (a header a cross-site form cannot set),
     on top of SameSite=Strict cookies.
   * Errors never carry internals: expected ones show their safe message, the rest are logged with a reference.
-  * Responses are never cached, and carry the standard hardening headers.
+  * Browsers never cache responses (the server keeps a short per-user cache of read-only analytics, see
+    response_cache.py), and every response carries the standard hardening headers.
 """
 from __future__ import annotations
 
+import os
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
+from backend.api import response_cache
 from backend.api.routers import (
     admin_accounts,
     admin_audit,
@@ -33,6 +36,7 @@ from backend.api.routers import (
 from backend.core.config import get_settings
 from backend.core.errors import AppError, AuthError
 from backend.core.log import configure_logging, get_logger
+from backend.services import read_scope
 
 _log = get_logger("predictax.api")
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -47,6 +51,39 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="PredictaX API", version="1.0.0", docs_url=None if settings.is_production else "/api/docs",
                   redoc_url=None, openapi_url=None if settings.is_production else "/api/openapi.json")
+
+    response_cache.configure(float(os.environ.get("RESPONSE_CACHE_TTL_S", "300")))
+
+    # Registered before `harden` so it sits inside it: a cached answer still gets the hardening headers.
+    @app.middleware("http")
+    async def cache_reads(request: Request, call_next):
+        if not response_cache.enabled():
+            return await call_next(request)
+        method, path = request.method, request.url.path
+        token = response_cache.access_token(request) if response_cache.cacheable_request(method, path) else None
+        if token:
+            key = response_cache.key_for(request, token)
+            hit = response_cache.lookup(key)
+            if hit is not None:
+                return Response(content=hit.body, status_code=hit.status, headers=dict(hit.headers))
+            response = await call_next(request)
+            if (response.status_code == 200 and "set-cookie" not in response.headers
+                    and response.headers.get("content-type", "").startswith("application/json")):
+                body = b"".join([chunk async for chunk in response.body_iterator])
+                headers = [(k, v) for k, v in response.headers.items() if k.lower() != "content-length"]
+                tenant = getattr(request.state, "tenant_id", None)
+                if tenant:
+                    response_cache.store(key, tenant, token, 200, headers, body)
+                return Response(content=body, status_code=200, headers=dict(headers))
+            return response
+        response = await call_next(request)
+        if response.status_code < 400 and response_cache.invalidates(method, path):
+            tenant = getattr(request.state, "tenant_id", None)
+            if tenant and not path.startswith("/api/admin/"):
+                response_cache.invalidate_tenant(tenant)
+            else:
+                response_cache.invalidate_all()
+        return response
 
     @app.middleware("http")
     async def harden(request: Request, call_next):
@@ -72,6 +109,10 @@ def create_app() -> FastAPI:
         reference = uuid.uuid4().hex[:8]
         _log.error("Unhandled error [ref=%s]", reference, exc_info=exc)
         return JSONResponse({"detail": "Something went wrong on our side.", "reference": reference}, status_code=500)
+
+    @app.on_event("startup")
+    def _warm_database() -> None:
+        read_scope.warm_up()
 
     @app.get("/api/health", include_in_schema=False)
     def health():

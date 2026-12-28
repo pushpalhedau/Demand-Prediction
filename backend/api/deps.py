@@ -43,6 +43,7 @@ async def customer(request: Request) -> AsyncIterator[Caller]:
     lang = request.headers.get("x-lang", "")
     language = lang if lang in SUPPORTED_LANGUAGES else profile.language
     bind_request(profile, language)
+    request.state.tenant_id = str(profile.tenant_id)   # lets the response cache scope and invalidate by tenant
     # Read-only GETs share one DB connection for all their queries (see backend/db/request_scope.py).
     # DB_SHARE_REQUEST_CONNECTION=0 switches it off.
     scope = read_scope.open() if request.method == "GET" and read_scope.enabled() else None

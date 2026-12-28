@@ -1,4 +1,7 @@
-from sqlalchemy import create_engine, event
+import threading
+import time
+
+from sqlalchemy import create_engine, event, exc
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from backend.core.config import get_settings
@@ -10,10 +13,38 @@ _settings = get_settings()
 _settings.assert_production_ready()
 
 
+# A pooled connection idle longer than this is pinged before use; a fresher one is trusted. Plain `pool_pre_ping`
+# pings on EVERY checkout, which against a remote database is a whole extra round trip per query.
+_PING_AFTER_IDLE_S = 30.0
+# The warmer touches the pool this often, so there is always a live connection and no request pays the cold connect
+# (TLS + auth against a remote pooler took ~3s).
+_KEEPALIVE_EVERY_S = 120.0
+
+
+def _ping_when_idle(engine) -> None:
+    @event.listens_for(engine, "checkin")
+    def _stamp(dbapi_conn, record):
+        record.info["px_last_used"] = time.monotonic()
+
+    @event.listens_for(engine, "checkout")
+    def _verify(dbapi_conn, record, proxy):
+        last = record.info.get("px_last_used")
+        if last is None or time.monotonic() - last < _PING_AFTER_IDLE_S:
+            return
+        try:
+            cur = dbapi_conn.cursor()
+            try:
+                cur.execute("SELECT 1")
+            finally:
+                cur.close()
+        except Exception as e:  # noqa: BLE001 - any failure means the connection is dead: have the pool replace it
+            raise exc.DisconnectionError() from e
+
+
 def _build_engine(url: str):
     return create_engine(
         url,
-        pool_pre_ping=True,
+        pool_pre_ping=False,
         pool_size=_settings.db_pool_size,
         max_overflow=_settings.db_max_overflow,
         pool_recycle=1800,
@@ -35,6 +66,30 @@ def _build_engine(url: str):
 _app_engine = _build_engine(_settings.database_url)
 # Admin engine: table owner. Migrations and tenant provisioning ONLY.
 _admin_engine = _build_engine(_settings.admin_database_url)
+_ping_when_idle(_app_engine)
+_ping_when_idle(_admin_engine)
+
+
+def start_keepalive() -> None:
+    """Open one connection now and keep the app pool warm in the background. Safe to call more than once."""
+    if getattr(start_keepalive, "_started", False):
+        return
+    start_keepalive._started = True  # type: ignore[attr-defined]
+
+    def touch() -> None:
+        try:
+            with _app_engine.connect() as conn:
+                conn.exec_driver_sql("SELECT 1")
+        except Exception:  # noqa: BLE001 - a failed warm-up must never take the API down; the next real query retries
+            pass
+
+    def loop() -> None:
+        touch()
+        while True:
+            time.sleep(_KEEPALIVE_EVERY_S)
+            touch()
+
+    threading.Thread(target=loop, name="px-db-keepalive", daemon=True).start()
 
 # Kept so `from database.connection import engine` in scripts still resolves.
 engine = _app_engine
