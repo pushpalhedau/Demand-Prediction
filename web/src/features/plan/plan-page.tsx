@@ -195,8 +195,8 @@ export function ForecastStep({ query }: { query: ReturnType<typeof useQuery<Fore
           </div>
           {d.history && <Sparkline values={d.history.slice(-12).map((p) => p.y)} width={120} height={32} color="white" label={t("plan.step1.title")} />}
         </div>
-        <Card>
-          <div className="grid grid-cols-3 gap-3">
+        <Card className="flex items-center">
+          <div className="grid w-full grid-cols-3 gap-3">
             {(d.forecast ?? []).map((f) => {
               const over = past.some((m) => f.x.startsWith(m));
               return (

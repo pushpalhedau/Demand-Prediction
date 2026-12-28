@@ -2,7 +2,7 @@
 
 import { MarketPulse } from "@/features/sentiment/market-pulse";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowUpRight, SlidersHorizontal } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Loader2, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartFrame } from "@/components/charts/chart-frame";
@@ -251,7 +251,7 @@ function Result({ data: d, target, horizon, scenario, onScenario, brand }: { dat
   }, [d, scenario, newsSeries]);
 
   const config = {
-    prev: { label: t("fc.earlier_years"), color: "var(--series-prev)" },
+    prev: { label: t("fc.earlier_years"), color: "var(--series-curr)" },
     curr: { label: t("fc.this_year"), color: "var(--series-curr)" },
     prediction: { label: scenarioName[scenario], color: "var(--series-fcst)" },
     sentiment: { label: t("fc.news.line"), color: "var(--chart-2)" },
@@ -330,7 +330,7 @@ function Result({ data: d, target, horizon, scenario, onScenario, brand }: { dat
             headline={t("fc.chart.head", { n: horizon, scenario: scenarioName[scenario] })}
             description={
               <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="flex items-center gap-1.5"><span className="bg-series-prev h-0.5 w-4 rounded-full" />{t("fc.earlier_years")}</span>
+                <span className="flex items-center gap-1.5"><span className="bg-series-curr h-0.5 w-4 rounded-full" />{t("fc.earlier_years")}</span>
                 <span className="flex items-center gap-1.5"><span className="bg-series-curr h-0.5 w-4 rounded-full" />{t("fc.this_year")}</span>
                 <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dotted" style={{ borderColor: "var(--series-fcst)" }} />{scenarioName[scenario]}</span>
                 {newsSeries && <span className="flex items-center gap-1.5"><span className="bg-chart-2 h-0.5 w-4 rounded-full" />{t("fc.news.line")}</span>}
@@ -353,6 +353,13 @@ function Result({ data: d, target, horizon, scenario, onScenario, brand }: { dat
                   {withNews && news.isError && <span className="text-destructive text-xs">{t("fc.news.failed")}</span>}
                   {withNews && !news.isFetching && !news.isError && news.data && !newsSeries && <span className="text-muted-foreground text-xs">{t("fc.news.none")}</span>}
                 </div>
+                <div className="relative">
+                {withNews && news.isFetching && (
+                  <div role="status" aria-live="polite" className="bg-card/70 absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg backdrop-blur-[1px]">
+                    <Loader2 className="text-primary size-7 animate-spin" aria-hidden />
+                    <span className="text-sm font-medium">{t("fc.news.training")}</span>
+                  </div>
+                )}
                 <ChartContainer config={config} className="w-full" style={{ height: height + 40 }}>
                   <ComposedChart data={chart.rows} margin={{ left: 0, right: 12, top: 20 }}>
                     <CartesianGrid vertical={false} strokeOpacity={0.6} />
@@ -379,6 +386,7 @@ function Result({ data: d, target, horizon, scenario, onScenario, brand }: { dat
                     {chart.last && <ReferenceDot x={chart.last.x} y={chart.last.y} r={4} fill="var(--card)" stroke="var(--series-curr)" strokeWidth={1.5} ifOverflow="visible" />}
                   </ComposedChart>
                 </ChartContainer>
+                </div>
                 <p className="text-muted-foreground mt-1 text-[11px]">{isUnits ? t("fc.chart.units_per_month") : t("fc.chart.revenue_per_month")}</p>
               </>
             )}

@@ -202,30 +202,30 @@ function DetailPanel({ row }: { row: PriceRow }) {
                 <section className="space-y-2">
                   <h3 className="text-sm font-medium">{t("pr.detail.listings")}</h3>
                   <p className="text-muted-foreground text-xs">{t("pr.detail.pages")}</p>
-                  <div className="overflow-x-auto rounded-lg border">
-                    <table className="w-full text-sm">
+                  <div className="rounded-lg border">
+                    <table className="w-full table-fixed text-xs">
                       <thead className="bg-muted/50 text-xs">
                         <tr className="text-left">
-                          {["pr.col.source", "pr.col.trim", "pr.col.year", "pr.col.dealer", "pr.col.location"].map((k) => (
-                            <th key={k} className="px-3 py-2 font-medium whitespace-nowrap">{t(k)}</th>
+                          {([["pr.col.source", "w-[15%]"], ["pr.col.trim", "w-[24%]"], ["pr.col.year", "w-[8%]"], ["pr.col.dealer", "w-[22%]"], ["pr.col.location", "w-[18%]"]] as const).map(([k, w]) => (
+                            <th key={k} className={`px-2 py-2 font-medium ${w}`}>{t(k)}</th>
                           ))}
-                          <th className="px-3 py-2 text-right font-medium whitespace-nowrap">{t("pr.col.price")}</th>
+                          <th className="w-[13%] px-2 py-2 text-right font-medium">{t("pr.col.price")}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {d.listings.map((l, i) => (
                           <tr key={`${l.url}-${i}`} className="border-t">
-                            <td className="px-3 py-2">
+                            <td className="px-2 py-2 break-words">
                               <a href={l.url} target="_blank" rel="noopener noreferrer" className="text-primary inline-flex items-center gap-1 underline-offset-4 hover:underline">
                                 {sourceName(l.source)}
                                 <ExternalLink className="size-3" aria-hidden />
                               </a>
                             </td>
-                            <td className="px-3 py-2 whitespace-nowrap">{l.trim ?? "–"}</td>
-                            <td className="tabular px-3 py-2">{l.year ?? "–"}</td>
-                            <td className="px-3 py-2 whitespace-nowrap">{l.dealer_name ?? "–"}</td>
-                            <td className="px-3 py-2 whitespace-nowrap">{l.location ?? "–"}</td>
-                            <td className="tabular px-3 py-2 text-right">{fmt.money(l.price, false)}</td>
+                            <td className="px-2 py-2 break-words">{l.trim ?? "–"}</td>
+                            <td className="tabular px-2 py-2">{l.year ?? "–"}</td>
+                            <td className="px-2 py-2 break-words">{l.dealer_name ?? "–"}</td>
+                            <td className="px-2 py-2 break-words">{l.location ?? "–"}</td>
+                            <td className="tabular px-2 py-2 text-right">{fmt.money(l.price, false)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -261,7 +261,13 @@ function PriceRuler({ listings, market, ours, suggested, fmt, t }: { listings: P
       <div className="bg-muted relative h-2 rounded-full">
         {market.p25 != null && market.p75 != null && <div className="bg-primary/25 absolute inset-y-0 rounded-full" style={{ left: at(market.p25), width: `calc(${at(market.p75)} - ${at(market.p25)})` }} />}
         {listings.map((l, i) => (
-          <span key={`${l.url}-${i}`} className="bg-primary/70 absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/60" style={{ left: at(l.price) }} />
+          <span key={`${l.url}-${i}`} tabIndex={0} className="group absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 hover:z-30 focus:z-30 focus:outline-none" style={{ left: at(l.price) }}>
+            <span className="bg-primary/70 group-hover:bg-primary block size-2.5 rounded-full border border-white/60 transition-transform group-hover:scale-150 group-focus:scale-150" />
+            <span role="tooltip" className="bg-foreground text-background pointer-events-none absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 rounded px-2 py-1 text-[11px] leading-tight whitespace-nowrap shadow-md group-hover:block group-focus:block">
+              <span className="block font-medium">{l.dealer_name ?? sourceName(l.source)}</span>
+              <span className="tabular block">{fmt.money(l.price, false)}</span>
+            </span>
+          </span>
         ))}
         {market.median != null && <span className="bg-foreground absolute -inset-y-1.5 w-0.5" style={{ left: at(market.median) }} />}
         {ours != null && (

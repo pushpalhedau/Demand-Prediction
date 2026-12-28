@@ -67,6 +67,12 @@ def get_admin_engine():
 
 def get_db_session():
     """Tenant-scoped session. The tenant comes from tenant_context() or the logged-in Streamlit session."""
+    from backend.db import request_scope
+    shared = request_scope.current()
+    if shared is not None:
+        # Inside a read-only GET request: join the request's one connection/transaction instead of checking out a
+        # new one. rollback_only means this session's commit()/close() never end the shared transaction.
+        return _AppSession(bind=shared.connection(), join_transaction_mode="rollback_only")
     return _AppSession()
 
 

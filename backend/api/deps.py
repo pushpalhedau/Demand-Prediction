@@ -12,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from backend.api import cookies
 from backend.core.errors import AuthError
 from backend.core.request_context import TenantProfile, bind_actor, bind_request, clear_request
-from backend.services import identity, workspace
+from backend.services import identity, read_scope, workspace
 
 SUPPORTED_LANGUAGES = ("en", "de")
 
@@ -43,9 +43,17 @@ async def customer(request: Request) -> AsyncIterator[Caller]:
     lang = request.headers.get("x-lang", "")
     language = lang if lang in SUPPORTED_LANGUAGES else profile.language
     bind_request(profile, language)
+    # Read-only GETs share one DB connection for all their queries (see backend/db/request_scope.py).
+    # DB_SHARE_REQUEST_CONNECTION=0 switches it off.
+    scope = read_scope.open() if request.method == "GET" and read_scope.enabled() else None
     try:
         yield Caller(session.identity, profile, language)
     finally:
+        if scope is not None:
+            try:
+                await run_in_threadpool(read_scope.close, scope)
+            finally:
+                read_scope.forget()
         clear_request()
 
 

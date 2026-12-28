@@ -4,7 +4,6 @@ import { ArrowRight } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartFrame } from "@/components/charts/chart-frame";
-import { FORECAST_STROKE, ForecastGradient } from "@/components/charts/forecast-marks";
 import { bridge, joinSeries } from "@/components/charts/series";
 import { valueTip } from "@/components/charts/tooltip";
 import { PanelSkeleton } from "@/components/data/chart-card";
@@ -70,8 +69,8 @@ export function Recommendations({ nav }: { nav: ReactNode }) {
   const att = landing.attainment_pct ?? null;
 
   const config = {
-    actual: { label: t("ov.rec.chart.actual"), color: "var(--chart-4)" },
-    projected: { label: t("ov.rec.chart.projected"), color: "var(--brand-to)" },
+    actual: { label: t("ov.rec.chart.actual"), color: "var(--series-curr)" },
+    projected: { label: t("ov.rec.chart.projected"), color: "var(--series-fcst)" },
   } satisfies ChartConfig;
 
   const key = (
@@ -119,7 +118,6 @@ export function Recommendations({ nav }: { nav: ReactNode }) {
           {(height) => (
             <ChartContainer config={config} className="w-full" style={{ height }}>
               <LineChart data={chart.rows} margin={{ left: 0, right: 64, top: 24 }}>
-                <ForecastGradient />
                 <CartesianGrid vertical={false} strokeOpacity={0.6} />
                 <XAxis dataKey="x" tickFormatter={(v: string) => formatMonth(v, lang)} tickLine={false} axisLine={false} minTickGap={40} tickMargin={10} />
                 <YAxis tickFormatter={(v: number) => fmt.num(v)} tickLine={false} axisLine={false} width={52} domain={["auto", "auto"]} />
@@ -143,13 +141,13 @@ export function Recommendations({ nav }: { nav: ReactNode }) {
                   label={{ value: t("ov.rec.today"), position: "top", fill: "var(--muted-foreground)", fontSize: 10, letterSpacing: "0.08em" }}
                 />
                 <Line dataKey="actual" type="monotone" stroke="var(--color-actual)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-                <Line dataKey="projected" type="monotone" stroke={FORECAST_STROKE} strokeWidth={2.5} strokeLinecap="round" dot={false} activeDot={{ r: 4 }} connectNulls />
-                <ReferenceDot x={chart.handover.x} y={chart.handover.y ?? 0} r={3.5} fill="var(--card)" stroke="var(--chart-4)" strokeWidth={1.5} ifOverflow="visible" />
+                <Line dataKey="projected" type="monotone" stroke="var(--series-fcst)" strokeWidth={2.25} strokeDasharray="2 5" strokeLinecap="round" dot={false} activeDot={{ r: 4 }} connectNulls />
+                <ReferenceDot x={chart.handover.x} y={chart.handover.y ?? 0} r={3.5} fill="var(--card)" stroke="var(--series-curr)" strokeWidth={1.5} ifOverflow="visible" />
                 <ReferenceDot
                   x={chart.end.x}
                   y={chart.end.y ?? 0}
                   r={3.5}
-                  fill="var(--brand-to)"
+                  fill="var(--series-fcst)"
                   stroke="var(--card)"
                   strokeWidth={1.5}
                   ifOverflow="visible"

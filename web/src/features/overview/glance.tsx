@@ -177,7 +177,7 @@ function Trend({ data }: { data: GlanceData }) {
 
   if (!model) return null;
   const config = {
-    revenuePrev: { label: t("ov.trend.revenue_prev"), color: "var(--series-prev)" },
+    revenuePrev: { label: t("ov.trend.revenue_prev"), color: "var(--series-curr)" },
     revenueCurr: { label: t("ov.trend.revenue_curr"), color: "var(--series-curr)" },
     revenueProj: { label: t("ov.trend.revenue_proj"), color: "var(--series-fcst)" },
     units: { label: t("ov.trend.units"), color: "var(--muted-foreground)" },
@@ -191,8 +191,7 @@ function Trend({ data }: { data: GlanceData }) {
 
   const key = (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className="flex items-center gap-1.5"><span className="bg-series-prev h-0.5 w-4 rounded-full" />{t("ov.trend.revenue_prev")}</span>
-      <span className="flex items-center gap-1.5"><span className="bg-series-curr h-0.5 w-4 rounded-full" />{t("ov.trend.revenue_curr")}</span>
+      <span className="flex items-center gap-1.5"><span className="bg-series-curr h-0.5 w-4 rounded-full" />{t("ov.trend.revenue")}</span>
       <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dotted" style={{ borderColor: "var(--series-fcst)" }} />{t("ov.trend.revenue_proj")}</span>
       <span className="flex items-center gap-1.5"><span className="bg-muted-foreground/30 h-2.5 w-2 rounded-[1px]" />{t("ov.trend.units")}</span>
     </span>
