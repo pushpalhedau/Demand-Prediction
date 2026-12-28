@@ -8,7 +8,8 @@ import { api } from "@/lib/api";
 import { useFilters } from "@/lib/filters";
 import { usePresentation } from "@/lib/session";
 import type { FilterOptions } from "@/lib/types";
-import { DateRangePicker } from "./date-range-picker";
+// Date range hidden for now (re-enable together with the picker below).
+// import { DateRangePicker } from "./date-range-picker";
 
 const ALL = "__all__";
 
@@ -67,6 +68,7 @@ export function FilterToolbar({
 
   return (
     <div className="flex flex-wrap items-center gap-2" role="search" aria-label={t("app.filters")}>
+      {/* Date range hidden for now:
       <DateRangePicker
         from={filters.from}
         to={filters.to}
@@ -74,6 +76,7 @@ export function FilterToolbar({
         max={dataRange.to}
         onChange={(r) => update(r)}
       />
+      */}
       <FilterSelect label={regionLabel ?? t("filter.state")} value={filters.region} onChange={(v) => update({ region: v })} options={o?.regions ?? []} />
       <FilterSelect label={t("filter.city")} value={filters.city} onChange={(v) => update({ city: v })} options={cityOptions} />
       <FilterSelect label={t("filter.brand")} value={filters.brand} onChange={(v) => update({ brand: v })} options={o?.brands ?? []} />
