@@ -66,9 +66,9 @@ export function AppSidebar({ me }: { me: Me }) {
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-14 justify-center border-b px-4 group-data-[collapsible=icon]:px-2">
         <Link href={available.has("tab.plan") ? "/plan" : "/"} className="flex items-center gap-2" aria-label={isPro ? "PredictaX Pro" : "PredictaX"}>
-          <Image src="/logo.png" alt="PredictaX" width={132} height={33} priority className="h-auto w-[132px] group-data-[collapsible=icon]:hidden" />
+          <Image src="/logo-mark.png" alt="PredictaX" width={32} height={32} priority className="size-8 shrink-0" />
+          <Image src="/ray-laetham.png" alt="Ray Laetham" width={777} height={157} priority className="h-5 w-auto group-data-[collapsible=icon]:hidden" />
           {isPro && <ProBadge className="group-data-[collapsible=icon]:hidden" />}
-          <Image src="/logo-mark.png" alt="PredictaX" width={32} height={32} priority className="hidden size-8 group-data-[collapsible=icon]:block" />
         </Link>
       </SidebarHeader>
 
